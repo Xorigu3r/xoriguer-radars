@@ -142,8 +142,10 @@ public class MapesPlugin extends Plugin {
     @PluginMethod
     public void llegeix(PluginCall call) {
         final String nom = call.getString("fitxer");
-        final long offset = call.getLong("offset", 0L);
-        final int length = call.getInt("length", 0);
+        // optLong/optInt: des de JS els números arriben com a Integer, i call.getLong("offset") hi tornava 0
+        // (sempre es llegia l'inici del fitxer i els paquets de mapa no funcionaven).
+        final long offset = call.getData().optLong("offset", 0L);
+        final int length = call.getData().optInt("length", 0);
         lectures.execute(() -> {
             try {
                 byte[] buf = new byte[length];

@@ -12,5 +12,6 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(MapesPlugin.class);      // paquets de mapa (.pmtiles) al mòbil
         registerPlugin(XoriguerActualitza.class);   // actualitzacions sense reinstal·lar
         super.onCreate(savedInstanceState);
+        XoriguerObliga.comprova(this, "radars");
     }
 }

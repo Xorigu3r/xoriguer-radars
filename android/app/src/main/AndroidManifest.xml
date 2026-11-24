@@ -35,4 +35,5 @@
     <!-- VeuRadar: obrir l'àudio Bluetooth com una trucada (SCO) i vibrar -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 </manifest>
