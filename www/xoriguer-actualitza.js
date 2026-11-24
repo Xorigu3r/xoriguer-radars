@@ -8,6 +8,7 @@
 //
 // Ús a l'app:
 //   XActualitza.inicia({ app: 'pdf', versio: VERSIO });       // a l'arrencada (confirma que la versió funciona)
+//   XActualitza.inicia({ app: 'xiu', versio: VERSIO, url: 'https://.../versio.json' });   // versio.json en un altre lloc
 //   if (await XActualitza.comprova(manual)) return;            // a «Busca actualitzacions»; false = no és l'app d'Android
 (function () {
   'use strict';
@@ -15,7 +16,7 @@
   const natiu = !!(C && C.isNativePlatform && C.isNativePlatform() && C.getPlatform && C.getPlatform() === 'android');
   // el connector natiu: amb @capacitor/core (registerPlugin) o el que exporta l'app d'Android a Capacitor.Plugins
   const P = !natiu ? null : (C.Plugins && C.Plugins.XoriguerActualitza) || (C.registerPlugin ? C.registerPlugin('XoriguerActualitza') : null);
-  let APP = '', VERSIO = '0', iniciat = null;
+  let APP = '', VERSIO = '0', URL_VERSIO = '', iniciat = null, mirant = false, darrera = 0;
 
   const TXT = {
     ca: {
@@ -105,7 +106,7 @@
   }
 
   async function llegeixVersio() {
-    const r = await fetch(`https://xoriguer.dev/versions/${APP}/versio.json?t=${Date.now()}`, { cache: 'no-store' });
+    const r = await fetch(`${URL_VERSIO || `https://xoriguer.dev/versions/${APP}/versio.json`}?t=${Date.now()}`, { cache: 'no-store' });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     return r.json();
   }
@@ -159,8 +160,16 @@
     await iniciat;
     // on surt el resultat: on diu l'app o, si no en té, en un diàleg (només si l'ha demanat la persona)
     const diu = (s) => { if (avisa) avisa(s); else if (manual && s && s !== t('buscant')) dialeg(s, '', [{ text: 'OK', primari: true, valor: 'ok' }]); };
-    if (!manual && Date.now() - ls.get('ultima', 0) < 20 * 3600e3) return true;
-    ls.set('ultima', Date.now());
+    // automàtic: cada cop que s'obre l'app (i en tornar-hi si fa més d'una hora), un sol cop alhora.
+    // (fins al 22/11/2026 era un cop cada 20 h i «Més tard» amagava aquella versió per sempre: no avisava en obrir l'app)
+    if (!manual) {
+      if (mirant || Date.now() - darrera < 3600e3) return true;
+      darrera = Date.now();
+    }
+    mirant = true;
+    try { return await comprovaAra(manual, diu); } finally { mirant = false; }
+  }
+  async function comprovaAra(manual, diu) {
     diu(t('buscant'));
     let info, j;
     try {
@@ -172,16 +181,14 @@
     }
     const webNova = j.web && j.web_zip && mesNova(j.web, VERSIO) && (info.apkCodi || 0) >= (j.apk_min || 0) && j.web !== info.fallida;
     const apkNova = j.apk && j.apk_codi && j.apk_codi > (info.apkCodi || 0);
+    // «Més tard» només val fins que es torna a obrir l'app: llavors torna a avisar
     if (webNova) {
-      if (!manual && ls.get('tancada', '') === 'w' + j.web) return true;
       diu('');
-      const v = await actualitzaWeb(j);
-      if (v === 'tard') ls.set('tancada', 'w' + j.web);
+      await actualitzaWeb(j);
     } else if (apkNova && (j.apk_min || 0) > (info.apkCodi || 0)) {
       // la part web nova necessita una APK nova
-      if (!manual && ls.get('tancada', '') === 'a' + j.apk_codi) return true;
       diu('');
-      if ((await demanaApk(j)) === 'tard') ls.set('tancada', 'a' + j.apk_codi);
+      await demanaApk(j);
     } else if (apkNova && manual) {
       diu('');
       await demanaApk(j);
@@ -194,6 +201,7 @@
   async function inicia(o) {
     APP = o.app;
     VERSIO = String(o.versio);
+    URL_VERSIO = o.url || '';   // opcional: un versio.json que no és a xoriguer.dev (p. ex. XIU, a GitHub Pages)
     if (!P) return;
     iniciat = (async () => {
       try {
@@ -210,7 +218,9 @@
         if (fet === VERSIO) dialeg(t('fet', { v: VERSIO }), '', [{ text: 'OK', primari: true, valor: 'ok' }]);
       }
     })();
-    setTimeout(() => comprova(false), 5000);
+    setTimeout(() => comprova(false), 3000);
+    // l'app torna del segon pla: si fa més d'una hora que no ha mirat, torna a mirar
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') comprova(false); });
   }
 
   window.XActualitza = { inicia, comprova, text: t, natiu: !!P };
