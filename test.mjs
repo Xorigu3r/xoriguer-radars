@@ -156,6 +156,28 @@ t('incidències: DATEX II', () => {
   assert.equal(L.incidentText(r[0], 1000), 'Accident a 1 quilòmetre, AP 7.');
 });
 
+t('helicòpters de la DGT: identificació i distància', () => {
+  assert.equal(L.dgtHeli({ r: 'EC-MMF', t: 'AS55' }), 'segur');
+  assert.equal(L.dgtHeli({ r: 'ec-mmf ', t: '' }), 'segur');
+  assert.equal(L.dgtHeli({ r: 'EC-ABC', t: 'AS55' }), 'probable');     // AS355 espanyol
+  assert.equal(L.dgtHeli({ r: 'F-HBKM', t: 'AS55' }), null);           // AS355 francès
+  assert.equal(L.dgtHeli({ r: 'EC-XYZ', t: 'EC35' }), null);           // EC135: n'hi ha molts que no són de la DGT
+  const near = L.destination(bcn, 0, 8000);
+  const json = { ac: [
+    { hex: 'a1', r: 'EC-MDO', t: 'AS55', lat: near.lat, lon: near.lon, alt_baro: 1000, seen_pos: 3 },
+    { hex: 'a2', r: 'EC-IKS', t: 'AS55', lat: near.lat, lon: near.lon, alt_baro: 'ground', seen_pos: 1 },  // a terra
+    { hex: 'a3', r: 'EC-ISB', t: 'AS55', lat: near.lat, lon: near.lon, alt_baro: 900, seen_pos: 600 },     // posició vella
+    { hex: 'a4', r: 'D-HXXX', t: 'EC35', lat: near.lat, lon: near.lon, alt_baro: 900, seen_pos: 2 },
+    { hex: 'a5', r: 'EC-HCE', t: 'AS55', alt_baro: 900 },                                                  // sense posició
+  ] };
+  const h = L.parseHelis(json, bcn);
+  assert.equal(h.length, 1);
+  assert.deepEqual([h[0].reg, h[0].conf, h[0].altM], ['EC-MDO', 'segur', 305]);
+  assert.ok(Math.abs(h[0].dist - 8000) < 5);
+  assert.equal(L.heliText(h[0]), 'Helicòpter de la DGT a 8 quilòmetres.');
+  assert.equal(L.heliText({ ...h[0], conf: 'probable' }), 'Helicòpter de la DGT, probablement, a 8 quilòmetres.');
+});
+
 // Simulació: conduir a 108 km/h cap a un radar i comprovar on avisa.
 t('simulació: avisa un cop a ~1 km i un altre a ~200 m', () => {
   const radar = { id: 'x', ...L.destination(bcn, 30, 3000), t: 'fix' };

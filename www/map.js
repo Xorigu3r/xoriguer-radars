@@ -310,6 +310,18 @@ function warnIcon(color, size = 64) {
   return g.getImageData(0, 0, size, size);
 }
 
+// Helicòpter: cercle taronja amb una «H» crema
+function heliIcon(size = 64) {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d'), r = size / 2;
+  g.beginPath(); g.arc(r, r, r - 2, 0, Math.PI * 2); g.fillStyle = C.night; g.fill();
+  g.beginPath(); g.arc(r, r, r - 6, 0, Math.PI * 2); g.fillStyle = C.orange; g.fill();
+  g.fillStyle = C.night; g.font = `900 ${Math.round(size * 0.5)}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText('H', r, r + 2);
+  return g.getImageData(0, 0, size, size);
+}
+
 function carMarker() {
   const el = document.createElement('div');
   el.className = 'car-marker';
@@ -340,6 +352,7 @@ export async function createMap(el, { onError } = {}) {
   let pending = null;
   let lastData = null;
   let incData = null;
+  let heliData = null;
   let nextFilter = '';
 
   const car = new maplibregl.Marker({ element: carMarker(), rotationAlignment: 'viewport', pitchAlignment: 'viewport' })
@@ -395,6 +408,14 @@ export async function createMap(el, { onError } = {}) {
         'icon-allow-overlap': true, 'icon-rotation-alignment': 'viewport', 'icon-pitch-alignment': 'viewport',
       },
     }, 'radars');
+    // Helicòpters de la DGT (ADS-B): cercle taronja amb una «H»
+    map.addImage('heli', heliIcon());
+    map.addSource('helis', { type: 'geojson', data: heliData || { type: 'FeatureCollection', features: [] } });
+    map.addLayer({
+      id: 'helis', type: 'symbol', source: 'helis',
+      layout: { 'icon-image': 'heli', 'icon-size': 0.7, 'icon-allow-overlap': true,
+        'icon-rotation-alignment': 'viewport', 'icon-pitch-alignment': 'viewport' },
+    });
     car.addTo(map);
     ready = true;
     if (pending) { update(...pending); pending = null; }
@@ -440,9 +461,18 @@ export async function createMap(el, { onError } = {}) {
     if (ready) map.getSource('inc').setData(incData);
   }
 
+  function setHelis(list) {
+    heliData = {
+      type: 'FeatureCollection',
+      features: list.map((h) => ({ type: 'Feature', properties: { id: h.id }, geometry: { type: 'Point', coordinates: [h.lon, h.lat] } })),
+    };
+    if (ready) map.getSource('helis').setData(heliData);
+  }
+
   return {
     setRadars,
     setIncidents,
+    setHelis,
     update,
     resize: () => map.resize(),
     destroy: () => map.remove(),

@@ -150,3 +150,4 @@ input[type=text] { font: inherit; color: var(--cream); background: var(--slate-2
 .pkg small { display: block; color: var(--muted); }
 .pkg button { border: 0; border-radius: 10px; padding: 8px 10px; background: var(--slate-2); font-size: 13px; }
 .pkg button.get { background: var(--amber); color: var(--night); font-weight: 700; }
+.heli-box { border-color: var(--amber); }

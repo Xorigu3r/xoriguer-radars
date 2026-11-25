@@ -40,6 +40,7 @@
     </section>
     <div id="tramBox" class="tram-box" hidden>Tram · mitjana <b><span id="tramAvg">–</span><span id="tramLimit"></span></b> km/h</div>
     <div id="incBox" class="inc-box" hidden>⚠️ <span id="incText"></span></div>
+    <div id="heliBox" class="inc-box heli-box" hidden>🚁 <span id="heliText"></span></div>
 
     <section id="gauge" class="gauge">
       <div><span id="speed" class="speed">–</span> <span class="unit">km/h</span></div>
@@ -75,6 +76,12 @@
     <label class="row check native-only"><input id="opt-incidents" type="checkbox"> <span>Incidències de trànsit <small>(accidents, retencions, talls; DGT i SCT; ~2 MB/hora)</small></span></label>
     <label class="row check native-only"><input id="opt-roadworks" type="checkbox"> <span>Incloure les obres <small>(n'hi ha moltes)</small></span></label>
     <p id="incInfo" class="hint native-only"></p>
+    <label class="row check native-only"><input id="opt-helis" type="checkbox"> <span>Helicòpters de la DGT (Pegasus) <small>(experimental)</small></span></label>
+    <label class="row native-only">Avisa si n'hi ha un a menys de <output id="optHeliKmOut"></output>
+      <input id="optHeliKm" type="range" min="5" max="30" step="1">
+    </label>
+    <p class="hint warn-hint native-only">La DGT no publica on són. Es fan servir les dades obertes d'aficionats que capten el senyal dels avions (ADS-B, adsb.lol). Si l'helicòpter vola baix o lluny d'una antena, <b>no surt</b>: no veure'n cap <b>no vol dir que no n'hi hagi</b>. Consulta cada minut (unes desenes de kB).</p>
+    <p id="heliInfo" class="hint native-only"></p>
 
     <h3>So</h3>
     <label class="row check"><input id="opt-voice" type="checkbox"> Veu</label>

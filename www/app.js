@@ -161,6 +161,36 @@ function incidentText(inc, dist) {
   return `${INC_LABEL[inc.kind] || 'Incidència'} a ${speechDist(dist)}${inc.road ? `, ${inc.road.replace(/-/g, ' ')}` : ''}.`;
 }
 
+/* ---------- helicòpters de la DGT (ADS-B, experimental) ----------
+   La DGT no publica on són. Es fa servir el senyal ADS-B que capten aficionats (api.adsb.lol, dades
+   obertes ODbL). Un helicòpter és «de la DGT» si la matrícula és a la llista (segur) o si és un model
+   que a Espanya gairebé només opera la DGT, l'AS355 Écureuil 2 amb matrícula EC- (probable). */
+const HELI_DEFAULT = { matricules: ['EC-HCE', 'EC-IKS', 'EC-ISB', 'EC-LGC', 'EC-MDO', 'EC-MHV', 'EC-MMF'], tipusProbables: ['AS55'] };
+/** 'segur' | 'probable' | null */
+function dgtHeli(ac, list = HELI_DEFAULT) {
+  const reg = String(ac.r || '').toUpperCase().trim();
+  if (reg && (list.matricules || []).includes(reg)) return 'segur';
+  if (reg.startsWith('EC-') && (list.tipusProbables || []).includes(String(ac.t || '').toUpperCase())) return 'probable';
+  return null;
+}
+/** De la resposta d'adsb.lol, els helicòpters de la DGT amb posició recent: [{id, reg, tipus, lat, lon, altM, dist, conf}]. */
+function parseHelis(json, pos, list = HELI_DEFAULT, maxAgeS = 90) {
+  const out = [];
+  for (const ac of (json && json.ac) || []) {
+    const conf = dgtHeli(ac, list);
+    if (!conf || ac.lat == null || ac.lon == null) continue;
+    if ((ac.seen_pos != null ? ac.seen_pos : ac.seen || 0) > maxAgeS) continue;   // posició massa vella
+    if (ac.alt_baro === 'ground') continue;                                        // aparcat a terra
+    const p = { lat: ac.lat, lon: ac.lon };
+    out.push({ id: `heli-${ac.hex}`, reg: String(ac.r || '').trim(), tipus: ac.t || '', ...p,
+      altM: typeof ac.alt_baro === 'number' ? Math.round(ac.alt_baro * 0.3048) : null, dist: distance(pos, p), conf });
+  }
+  return out.sort((a, b) => a.dist - b.dist);
+}
+function heliText(h) {
+  return `Helicòpter de la DGT${h.conf === 'probable' ? ', probablement,' : ''} a ${speechDist(h.dist)}.`;
+}
+
 /** Radars actius segons els ajustos: trams sí/no, radars d'OSM (Catalunya i País Basc) sí/no. */
 function filterRadars(list, { trams = true, osm = true } = {}) {
   return list.filter((r) => (trams || r.t !== 'tram') && (osm || r.s !== 'osm'));
@@ -202,7 +232,8 @@ function newestData(...datas) {
 
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = { distance, bearing, angleDiff, destination, findAhead, alertStage, pickHeading, formatDist, speechDist, alertText, filterRadars, newestData, pathLengths, alongPath, trimAround,
-    isZone, zoneDistance, tramGroups, avgKmh, compareVersions, parseIncidents, incidentKind, incidentText };
+    isZone, zoneDistance, tramGroups, avgKmh, compareVersions, parseIncidents, incidentKind, incidentText,
+    dgtHeli, parseHelis, heliText };
 }
 
 /* =========================================================
@@ -218,6 +249,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
     update: true,                              // baixar radars.json nou d'internet un cop al dia
     tramAvg: true,                             // velocitat mitjana als trams
     incidents: true, roadworks: false,         // incidències de trànsit (APK); obres: n'hi ha moltes, desactivades
+    helis: false, heliKm: 15,                  // helicòpters de la DGT per ADS-B (experimental, APK)
   };
   let settings = { ...DEFAULTS };
   try { settings = { ...DEFAULTS, ...JSON.parse(localStorage.getItem('settings') || '{}') }; } catch {}
@@ -480,7 +512,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
 
   // ---------- versió nova ----------
   // L'app no és a Google Play: un cop al dia mira https://xoriguer.dev/versions/radars/versio.json ({versio, apk}).
-  const APP_VERSION = '1.4.3';
+  const APP_VERSION = '1.4.4';
   const URL_VERSIO = 'https://xoriguer.dev/versions/radars/versio.json';
   async function checkNewVersion(manual = false) {
     // app d'Android: s'actualitza sense reinstal·lar (xoriguer-actualitza.js)
@@ -747,6 +779,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
     showNext(next, kmh);
     trackTram(pos, kmh, now);
     checkIncidents(pos, now);
+    checkHelis(pos, now);
     // El mapa només es mou si es veu (amb la pantalla apagada no cal gastar bateria).
     if (mapView && !appHidden()) mapView.update(pos, heading, kmh, next && !isZone(next.radar) && next.dist <= settings.first ? next.radar.id : null);
   }
@@ -842,6 +875,57 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
     if (!isNative || !settings.incidents) return;
     loadIncidents();
     incTimer = setInterval(loadIncidents, 5 * 60000);   // cada 5 minuts mentre l'avisador va
+  }
+
+  // ---------- helicòpters de la DGT (ADS-B, experimental, només APK) ----------
+  // Es demana a adsb.lol (sense CORS → petició nativa) com a molt un cop per minut, des de les
+  // mateixes posicions del GPS: amb la pantalla apagada els temporitzadors van endarrerits.
+  const HELI_LIST_URL = 'https://xoriguer.dev/xoriguer-radars/helis-dgt.json';
+  let heliList = HELI_DEFAULT, heliListAt = 0;
+  let helis = [], heliAt = 0, heliBusy = false;
+  const heliAlerted = new Map();   // id → { t, near }
+  async function loadHeliList() {
+    for (const url of [HELI_LIST_URL, 'helis-dgt.json']) {
+      try { const j = await (await fetch(url, { cache: 'no-cache' })).json(); if (j.matricules) { heliList = j; break; } } catch {}
+    }
+    heliListAt = Date.now();
+  }
+  async function loadHelis(pos) {
+    if (!isNative || !settings.helis || heliBusy) return;
+    heliBusy = true; heliAt = Date.now();
+    try {
+      if (Date.now() - heliListAt > DAY) await loadHeliList();
+      const nm = Math.min(250, Math.ceil(settings.heliKm / 1.852) + 1);
+      const http = Cap.registerPlugin('CapacitorHttp');
+      const r = await http.get({ url: `https://api.adsb.lol/v2/point/${pos.lat.toFixed(4)}/${pos.lon.toFixed(4)}/${nm}`,
+        responseType: 'json', connectTimeout: 10000, readTimeout: 15000 });
+      const json = typeof r.data === 'string' ? JSON.parse(r.data) : r.data;
+      if (r.status === 200) {
+        helis = parseHelis(json, pos, heliList).filter((h) => h.dist <= settings.heliKm * 1000);
+        $('#heliInfo').textContent = `Última consulta: ${new Date().toLocaleTimeString('ca', { hour: '2-digit', minute: '2-digit' })} · ${helis.length ? `${helis.length} helicòpter${helis.length > 1 ? 's' : ''} de la DGT a prop` : 'cap helicòpter de la DGT detectat'} (no detectar-ne cap no vol dir que no n'hi hagi).`;
+      }
+    } catch (e) { console.warn('Helicòpters:', e); $('#heliInfo').textContent = 'No s\'ha pogut consultar el servei d\'aeronaus (sense connexió?).'; }
+    finally { heliBusy = false; }
+    if (mapView && mapView.setHelis) mapView.setHelis(helis);
+  }
+  function checkHelis(pos, now) {
+    if (!settings.helis || !isNative) { $('#heliBox').hidden = true; return; }
+    if (now - heliAt > 60000) loadHelis(pos);
+    // Distàncies amb la posició actual (els helicòpters es mouen, però en un minut no gaire).
+    for (const h of helis) h.dist = distance(pos, h);
+    for (const [id, e] of heliAlerted) if (now - e.t > 15 * 60000) heliAlerted.delete(id);
+    const h = helis.filter((x) => x.dist <= settings.heliKm * 1000).sort((a, b) => a.dist - b.dist)[0];
+    if (!h) { $('#heliBox').hidden = true; return; }
+    $('#heliBox').hidden = false;
+    $('#heliText').textContent = `Helicòpter DGT${h.conf === 'probable' ? ' (probable)' : ''} a ${formatDist(h.dist)}${h.reg ? ` · ${h.reg}` : ''}${h.altM ? ` · ${h.altM} m d'alçada` : ''}`;
+    // Avís en entrar al radi i un altre si s'acosta a menys de 3 km.
+    const e = heliAlerted.get(h.id);
+    const near = h.dist <= 3000;
+    if (!e || (near && !e.near)) {
+      heliAlerted.set(h.id, { t: now, near });
+      const t = heliText(h);
+      if (isNative) { if (appHidden()) nativeNotify(t, near ? 2 : 1); nativeAlert(t, near ? 2 : 1, true); }
+    }
   }
 
   function fireAlert(a, stage, kmh) {
@@ -955,7 +1039,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
     if (geoWatcherId != null) { P.geo.removeWatcher({ id: geoWatcherId }).catch(() => {}); geoWatcherId = null; }
     clearInterval(demoTimer); demoTimer = null;
     clearInterval(incTimer); incTimer = null;
-    tram = null; $('#tramBox').hidden = true; $('#incBox').hidden = true;
+    tram = null; $('#tramBox').hidden = true; $('#incBox').hidden = true; $('#heliBox').hidden = true; helis = []; heliAlerted.clear();
     releaseWake();
     document.body.classList.remove('running');
     $('#startBtn').textContent = 'Engega';
@@ -1025,10 +1109,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
     };
     slider('optDist', 'first');
     slider('optDist2', 'second');
+    // Radi dels helicòpters, en km
+    const hk = $('#optHeliKm'), hkOut = $('#optHeliKmOut');
+    hk.value = settings.heliKm; hkOut.textContent = `${settings.heliKm} km`;
+    hk.oninput = () => { settings.heliKm = +hk.value; hkOut.textContent = `${settings.heliKm} km`; saveSettings(); heliAt = 0; };
     // Interruptors: id de l'element → clau de l'ajust
     const checks = { voice: 'voice', beep: 'beep', vibrate: 'vibrate', wake: 'wake', trams: 'trams', osm: 'osm',
       overspeed: 'overspeed', map: 'map', speed: 'showSpeed', update: 'update',
-      tramavg: 'tramAvg', incidents: 'incidents', roadworks: 'roadworks' };
+      tramavg: 'tramAvg', incidents: 'incidents', roadworks: 'roadworks', helis: 'helis' };
     for (const [id, k] of Object.entries(checks)) {
       const el = $(`#opt-${id}`);
       el.checked = settings[k];
@@ -1042,6 +1130,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
         if (k === 'trams' || k === 'osm') applyFilters();
         if (k === 'incidents') { if (running) startIncidents(); else if (!settings.incidents) { incidents = []; if (mapView) mapView.setIncidents([]); } }
         if (k === 'roadworks' && mapView) mapView.setIncidents(incidents.filter((i) => settings.roadworks || i.kind !== 'obres'));
+        if (k === 'helis') { heliAt = 0; if (!settings.helis) { helis = []; $('#heliBox').hidden = true; if (mapView && mapView.setHelis) mapView.setHelis([]); } }
         if (k === 'map') setMap(settings.map);
         if (k === 'showSpeed') document.body.classList.toggle('no-speed', !settings.showSpeed);
         if (k === 'update' && settings.update) updateRadars(true);
