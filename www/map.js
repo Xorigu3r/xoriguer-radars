@@ -3,7 +3,10 @@
 import * as maplibregl from './vendor/maplibre-gl.mjs';
 
 // OpenFreeMap: tessel·les vectorials gratuïtes, sense clau. Estil fosc, com la resta de l'app.
-const STYLE = 'https://tiles.openfreemap.org/styles/dark';
+// Dos estils d'OpenFreeMap amb les mateixes dades (OpenMapTiles), així els paquets i la memòria serveixen per a tots dos:
+//  - 'clar': Liberty (colors com el mapa clàssic d'OpenStreetMap), per al dia.
+//  - 'fosc': Dark (amb les carreteres repintades, vegeu més avall), per a la nit.
+const STYLES = { clar: 'https://tiles.openfreemap.org/styles/liberty', fosc: 'https://tiles.openfreemap.org/styles/dark' };
 
 /* ---------------------------------------------------------------------------------------------
    Memòria del mapa al mòbil (Cache API)
@@ -146,10 +149,11 @@ function registerProtocols() {
   });
 }
 
-/** Estil fosc amb les fonts del mapa passades per la memòria del mòbil. */
-async function buildStyle() {
+/** Estil ('clar' o 'fosc') amb les fonts del mapa passades per la memòria del mòbil. */
+async function buildStyle(kind = 'fosc') {
   registerProtocols();
-  const style = await jsonNetFirst(STYLE, 'style');
+  // Cada estil té la seva còpia desada (sense connexió s'obre el que es va fer servir l'últim cop).
+  const style = await jsonNetFirst(STYLES[kind] || STYLES.fosc, kind === 'fosc' ? 'style' : `style-${kind}`);
   for (const [id, src] of Object.entries(style.sources)) {
     if (src.type !== 'vector' || !src.url) continue;
     const tj = await jsonNetFirst(src.url, `tilejson/${id}`);
@@ -188,8 +192,10 @@ export function tilesAlongPath(path, km = 3) {
 
 /** Descarrega una llista de tessel·les a la memòria del mapa (mapa d'una zona o d'una ruta). */
 export async function downloadTiles(tiles, onProgress, signal) {
-  const style = await buildStyle();
+  // Es desen els dos estils (clar i fosc) perquè el mapa s'obri sense connexió de dia i de nit.
+  const style = await buildStyle('fosc');
   await saveStyleExtras(style, signal);
+  try { await saveStyleExtras(await buildStyle('clar'), signal); } catch { /* sense connexió: ja hi ha el fosc */ }
   let done = 0, bytes = 0, errors = 0, i = 0;
   const worker = async () => {
     while (i < tiles.length) {
@@ -336,10 +342,15 @@ function carMarker() {
  * Crea el mapa dins `el`. Retorna { setRadars, update, resize, destroy, onError }.
  * update(pos, heading, kmh, nextId): centra el cotxe a la part baixa i gira el mapa segons el rumb.
  */
-export async function createMap(el, { onError } = {}) {
+export async function createMap(el, { onError, estil = 'fosc' } = {}) {
+  let style;
+  try { style = await buildStyle(estil); } catch (e) {
+    // Sense connexió i sense còpia d'aquest estil: l'altre, si està desat.
+    style = await buildStyle(estil === 'clar' ? 'fosc' : 'clar'); estil = estil === 'clar' ? 'fosc' : 'clar';
+  }
   const map = new maplibregl.Map({
     container: el,
-    style: await buildStyle(),
+    style,
     center: [2.17, 41.39],
     zoom: 15,
     pitch: 50,
@@ -371,8 +382,10 @@ export async function createMap(el, { onError } = {}) {
       highway_major_casing: '#6B717C', highway_major_inner: '#555B66', highway_major_subtle: '#555B66',
       highway_motorway_casing: '#E0892A', highway_motorway_inner: '#8C5A1E', highway_motorway_subtle: '#8C5A1E',
     };
-    for (const [id, color] of Object.entries(roads)) {
-      if (map.getLayer(id)) map.setPaintProperty(id, 'line-color', color);
+    if (estil === 'fosc') {
+      for (const [id, color] of Object.entries(roads)) {
+        if (map.getLayer(id)) map.setPaintProperty(id, 'line-color', color);
+      }
     }
     map.addImage('radar', radarIcon(C.orange));
     map.addImage('radar-tram', radarIcon(C.orange, 64, true));
@@ -476,5 +489,6 @@ export async function createMap(el, { onError } = {}) {
     update,
     resize: () => map.resize(),
     destroy: () => map.remove(),
+    estil,   // l'estil que s'ha pogut obrir ('clar' o 'fosc')
   };
 }

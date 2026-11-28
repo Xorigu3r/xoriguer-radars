@@ -178,6 +178,20 @@ t('helicòpters de la DGT: identificació i distància', () => {
   assert.equal(L.heliText({ ...h[0], conf: 'probable' }), 'Helicòpter de la DGT, probablement, a 8 quilòmetres.');
 });
 
+t('colors del mapa: dia i nit pel sol', () => {
+  // Barcelona, 21 de juny: migdia clar (sol alt), 23 h fosc
+  const migdia = new Date('2026-06-21T11:00:00Z'), nit = new Date('2026-06-21T21:30:00Z');
+  assert.ok(L.sunElevation(41.39, 2.17, migdia) > 60, L.sunElevation(41.39, 2.17, migdia));
+  assert.ok(L.sunElevation(41.39, 2.17, nit) < -5);
+  assert.equal(L.mapStyleFor('auto', bcn, migdia), 'clar');
+  assert.equal(L.mapStyleFor('auto', bcn, nit), 'fosc');
+  // A l'hivern a les 18 h (17 h UTC) ja és fosc a Barcelona; a l'estiu no
+  assert.equal(L.mapStyleFor('auto', bcn, new Date('2026-12-21T17:00:00Z')), 'fosc');
+  assert.equal(L.mapStyleFor('auto', bcn, new Date('2026-06-21T17:00:00Z')), 'clar');
+  assert.equal(L.mapStyleFor('clar', bcn, nit), 'clar');
+  assert.equal(L.mapStyleFor('fosc', bcn, migdia), 'fosc');
+});
+
 // Simulació: conduir a 108 km/h cap a un radar i comprovar on avisa.
 t('simulació: avisa un cop a ~1 km i un altre a ~200 m', () => {
   const radar = { id: 'x', ...L.destination(bcn, 30, 3000), t: 'fix' };

@@ -115,6 +115,27 @@ function tramGroups(list) {
 }
 const avgKmh = (metres, ms) => (ms > 0 ? (metres / (ms / 1000)) * 3.6 : 0);
 
+/* ---------- dia o nit (per als colors del mapa) ---------- */
+/** Alçada del sol sobre l'horitzó, en graus (fórmula aproximada de la NOAA, error < 1°). */
+function sunElevation(lat, lon, date = new Date()) {
+  const rad = Math.PI / 180;
+  const jd = date.getTime() / 86400000 + 2440587.5, n = jd - 2451545.0;
+  const L = (280.46 + 0.9856474 * n) % 360, g = ((357.528 + 0.9856003 * n) % 360) * rad;
+  const lambda = (L + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) * rad;
+  const eps = (23.439 - 0.0000004 * n) * rad;
+  const dec = Math.asin(Math.sin(eps) * Math.sin(lambda));
+  const ra = Math.atan2(Math.cos(eps) * Math.sin(lambda), Math.cos(lambda));
+  const gmst = (18.697374558 + 24.06570982441908 * n) % 24;
+  const ha = ((gmst * 15 + lon) * rad) - ra;
+  return Math.asin(Math.sin(lat * rad) * Math.sin(dec) + Math.cos(lat * rad) * Math.cos(dec) * Math.cos(ha)) / rad;
+}
+/** 'clar' o 'fosc' segons l'ajust ('auto' | 'clar' | 'fosc'). De nit = sol per sota de −3° (poc després de la posta). */
+function mapStyleFor(setting, pos, date = new Date()) {
+  if (setting === 'clar' || setting === 'fosc') return setting;
+  if (!pos) { const h = date.getHours(); return h >= 8 && h < 19 ? 'clar' : 'fosc'; }
+  return sunElevation(pos.lat, pos.lon, date) > -3 ? 'clar' : 'fosc';
+}
+
 /* ---------- versions ---------- */
 /** 'v1.10' > 'v1.9' → 1; iguals → 0. */
 function compareVersions(a, b) {
@@ -233,7 +254,7 @@ function newestData(...datas) {
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = { distance, bearing, angleDiff, destination, findAhead, alertStage, pickHeading, formatDist, speechDist, alertText, filterRadars, newestData, pathLengths, alongPath, trimAround,
     isZone, zoneDistance, tramGroups, avgKmh, compareVersions, parseIncidents, incidentKind, incidentText,
-    dgtHeli, parseHelis, heliText };
+    dgtHeli, parseHelis, heliText, sunElevation, mapStyleFor };
 }
 
 /* =========================================================
@@ -246,6 +267,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
     first: 1000, second: 200, voice: true, beep: true, vibrate: true, wake: true, sortida: 'auto',
     trams: true, osm: true, overspeed: true,   // què avisa
     map: false, showSpeed: true,               // pantalla (el mapa gasta dades: desactivat per defecte)
+    mapStyle: 'auto',                          // colors del mapa: 'auto' (clar de dia, fosc de nit) | 'clar' | 'fosc'
     update: true,                              // baixar radars.json nou d'internet un cop al dia
     tramAvg: true,                             // velocitat mitjana als trams
     incidents: true, roadworks: false,         // incidències de trànsit (APK); obres: n'hi ha moltes, desactivades
@@ -479,6 +501,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
       if (!settings.map) return;
       let shown = false;
       mapView = await m.createMap($('#map'), {
+        estil: mapStyleFor(settings.mapStyle, lastPos),
         onError: () => {
           // Sense cobertura: les tessel·les no arriben, però els avisos continuen.
           if (shown) return; shown = true;
@@ -489,6 +512,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
       });
       mapView.setRadars(radars.filter((r) => !isZone(r)));
       mapView.setIncidents(incidents.filter((i) => settings.roadworks || i.kind !== 'obres'));
+      if (mapView.setHelis) mapView.setHelis(helis);
+      document.body.classList.toggle('map-clar', mapView.estil === 'clar');
       if (lastPos) mapView.update(lastPos, heading, lastKmh, null);
     }).catch((e) => {
       console.warn('Mapa:', e);
@@ -497,6 +522,16 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
   }
   let lastPos = null, lastKmh = null;
   window.addEventListener('resize', () => { if (mapView) mapView.resize(); });
+  // Canvi de colors del mapa (posta o sortida del sol, o canvi a l'ajust): es torna a obrir amb l'altre estil.
+  let styleCheckedAt = 0;
+  function checkMapStyle(force = false) {
+    if (!mapView || mapLoading) return;
+    if (!force && Date.now() - styleCheckedAt < 5 * 60000) return;
+    styleCheckedAt = Date.now();
+    if (mapStyleFor(settings.mapStyle, lastPos) === mapView.estil) return;
+    mapView.destroy(); mapView = null;
+    setMap(true);
+  }
 
   let mapModule = null;
   function loadMapModule() {
@@ -512,7 +547,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
 
   // ---------- versió nova ----------
   // L'app no és a Google Play: un cop al dia mira https://xoriguer.dev/versions/radars/versio.json ({versio, apk}).
-  const APP_VERSION = '1.4.4';
+  const APP_VERSION = '1.4.5';
   const URL_VERSIO = 'https://xoriguer.dev/versions/radars/versio.json';
   async function checkNewVersion(manual = false) {
     // app d'Android: s'actualitza sense reinstal·lar (xoriguer-actualitza.js)
@@ -752,6 +787,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
 
   function update(pos, kmh) {
     lastPos = pos; lastKmh = kmh;
+    if (!appHidden()) checkMapStyle();
     $('#speed').textContent = kmh == null ? '–' : Math.round(kmh);
     $('#heading').textContent = heading == null ? 'esperant rumb…' : `rumb ${Math.round(heading)}°`;
     setStatus(heading == null ? 'Comença a moure\'t per saber cap on vas' : 'Vigilant');
@@ -1109,6 +1145,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
     };
     slider('optDist', 'first');
     slider('optDist2', 'second');
+    // Colors del mapa
+    const ms = $('#optMapStyle');
+    ms.value = settings.mapStyle;
+    ms.onchange = () => { settings.mapStyle = ms.value; saveSettings(); checkMapStyle(true); };
     // Radi dels helicòpters, en km
     const hk = $('#optHeliKm'), hkOut = $('#optHeliKmOut');
     hk.value = settings.heliKm; hkOut.textContent = `${settings.heliKm} km`;
