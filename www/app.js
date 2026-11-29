@@ -264,7 +264,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
   const $ = (s) => document.querySelector(s);
   // sortida (només app Android): 'auto' | 'trucada' (Bluetooth com una trucada) | 'altaveu' | 'multimedia'
   const DEFAULTS = {
-    first: 1000, second: 200, voice: true, beep: true, vibrate: true, wake: true, sortida: 'auto',
+    first: 1000, second: 200, voice: true, beep: true, vibrate: true, wake: true, sortida: 'auto', volMax: true,   // volMax: volum al màxim mentre avisa (APK)
     trams: true, osm: true, overspeed: true,   // què avisa
     map: false, showSpeed: true,               // pantalla (el mapa gasta dades: desactivat per defecte)
     mapStyle: 'auto',                          // colors del mapa: 'auto' (clar de dia, fosc de nit) | 'clar' | 'fosc'
@@ -331,7 +331,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
     try {
       return await P.veu.avisa({
         text: settings.voice ? text : '', sortida: settings.sortida,
-        xiulets: settings.beep ? xiulets : 0, vibra: vibra && settings.vibrate,
+        xiulets: settings.beep ? xiulets : 0, vibra: vibra && settings.vibrate, volumMax: settings.volMax,
       });
     } catch (e) {
       // Si el connector propi falla (veu no preparada…), fem servir l'antic per no quedar mut.
@@ -547,7 +547,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
 
   // ---------- versió nova ----------
   // L'app no és a Google Play: un cop al dia mira https://xoriguer.dev/versions/radars/versio.json ({versio, apk}).
-  const APP_VERSION = '1.4.5';
+  const APP_VERSION = '1.4.6';
   const URL_VERSIO = 'https://xoriguer.dev/versions/radars/versio.json';
   async function checkNewVersion(manual = false) {
     // app d'Android: s'actualitza sense reinstal·lar (xoriguer-actualitza.js)
@@ -1154,7 +1154,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
     hk.value = settings.heliKm; hkOut.textContent = `${settings.heliKm} km`;
     hk.oninput = () => { settings.heliKm = +hk.value; hkOut.textContent = `${settings.heliKm} km`; saveSettings(); heliAt = 0; };
     // Interruptors: id de l'element → clau de l'ajust
-    const checks = { voice: 'voice', beep: 'beep', vibrate: 'vibrate', wake: 'wake', trams: 'trams', osm: 'osm',
+    const checks = { volmax: 'volMax', voice: 'voice', beep: 'beep', vibrate: 'vibrate', wake: 'wake', trams: 'trams', osm: 'osm',
       overspeed: 'overspeed', map: 'map', speed: 'showSpeed', update: 'update',
       tramavg: 'tramAvg', incidents: 'incidents', roadworks: 'roadworks', helis: 'helis' };
     for (const [id, k] of Object.entries(checks)) {

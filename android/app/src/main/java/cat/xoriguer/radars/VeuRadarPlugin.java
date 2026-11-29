@@ -55,6 +55,9 @@ public class VeuRadarPlugin extends Plugin {
     private final AudioManager.OnAudioFocusChangeListener focusListener = change -> { };
     private BroadcastReceiver scoReceiver = null;
     private int generacio = 0;               // per descartar callbacks d'avisos antics
+    // Volum pujat durant l'avís (es torna a deixar com era en acabar)
+    private int volStream = -1;
+    private int volAnterior = -1;
 
     @Override
     public void load() {
@@ -94,7 +97,7 @@ public class VeuRadarPlugin extends Plugin {
         call.resolve(r);
     }
 
-    /** avisa({ text, sortida, xiulets, vibra }) */
+    /** avisa({ text, sortida, xiulets, vibra, volumMax }) */
     @PluginMethod
     public void avisa(PluginCall call) {
         if (!ttsReady) { call.reject("La veu encara no és a punt"); return; }
@@ -102,6 +105,9 @@ public class VeuRadarPlugin extends Plugin {
         String sortida = call.getString("sortida", "auto");
         final int xiulets = Math.max(0, Math.min(4, call.getInt("xiulets", 0)));
         final boolean vibra = Boolean.TRUE.equals(call.getBoolean("vibra", false));
+        // Per defecte, volum al màxim mentre avisa: pel Bluetooth com a trucada sona al volum de
+        // trucada del mòbil, que sol estar baix (i és independent del de la música).
+        final boolean volumMax = !Boolean.FALSE.equals(call.getBoolean("volumMax", true));
 
         if ("auto".equals(sortida)) sortida = hiHaBluetoothVeu() ? "trucada" : "altaveu";
         final String ruta = sortida;
@@ -117,6 +123,9 @@ public class VeuRadarPlugin extends Plugin {
 
             Runnable parla = () -> {
                 if (gen != generacio) return;
+                // Amb el Bluetooth com a trucada, el volum es puja quan l'enllaç ja és obert
+                // (llavors el volum de trucada és el del cotxe).
+                if (volumMax) pujaVolum(ruta);
                 int espera = fesXiulets(ruta, xiulets);
                 main.postDelayed(() -> { if (gen == generacio) parla(text, ruta, gen); }, espera);
             };
@@ -166,7 +175,7 @@ public class VeuRadarPlugin extends Plugin {
     private int fesXiulets(String ruta, int n) {
         if (n <= 0) return 0;
         try {
-            final ToneGenerator tg = new ToneGenerator(stream(ruta), 90);
+            final ToneGenerator tg = new ToneGenerator(stream(ruta), ToneGenerator.MAX_VOLUME);
             for (int i = 0; i < n; i++) {
                 main.postDelayed(() -> tg.startTone(ToneGenerator.TONE_PROP_BEEP, 160), i * 260L);
             }
@@ -290,9 +299,28 @@ public class VeuRadarPlugin extends Plugin {
 
     private void allibera() {
         if (rutaActiva == null) return;
+        // Primer el volum (amb l'enllaç Bluetooth encara obert, perquè torni al cotxe com era).
+        restauraVolum();
         if ("trucada".equals(rutaActiva)) tancaSco();
         deixaFocus();
         rutaActiva = null;
+    }
+
+    /** Puja al màxim el volum del canal de l'avís i en recorda el valor per tornar-l'hi en acabar. */
+    private void pujaVolum(String ruta) {
+        try {
+            int s = stream(ruta);
+            int max = am.getStreamMaxVolume(s);
+            int ara = am.getStreamVolume(s);
+            if (volStream < 0) { volStream = s; volAnterior = ara; }   // només el primer cop (no sobreescriure l'original)
+            if (ara < max) am.setStreamVolume(s, max, 0);
+        } catch (RuntimeException ignored) { /* «No molestar» o fabricant que no ho permet: es queda com estava */ }
+    }
+
+    private void restauraVolum() {
+        if (volStream < 0) return;
+        try { am.setStreamVolume(volStream, volAnterior, 0); } catch (RuntimeException ignored) { }
+        volStream = -1; volAnterior = -1;
     }
 
     private void vibra(boolean fort) {
