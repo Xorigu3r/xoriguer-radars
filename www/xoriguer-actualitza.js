@@ -1,7 +1,7 @@
 // Xoriguer · actualitzacions sense reinstal·lar (app d'Android). Còpia idèntica a cada app: l'original és
 // XoriguerAPKs/plantilla/xoriguer-actualitza.js. Fa servir el connector natiu XoriguerActualitza.
 //
-// A https://xoriguer.dev/versions/<app>/versio.json:
+// A https://xoriguer.dev/versions/<app>/versio.json (o, si no respon, al mirall https://xorigu3r.github.io/versions/):
 //   web, web_zip, web_sha256, web_mida  -> la darrera versió de la part web (la VERSIO del JS de l'app)
 //   apk_min                             -> versionCode mínim de l'APK que la pot fer servir
 //   apk, apk_codi, versio               -> la darrera APK (per quan cal reinstal·lar)
@@ -105,10 +105,26 @@
     });
   }
 
+  // Mirall (29/11/2026): durant els partits LaLiga fa bloquejar les IP de Cloudflare a Espanya i xoriguer.dev no respon.
+  // Llavors es llegeix la còpia de GitHub Pages (XoriguerMirall/mirall_github.py), que porta els seus propis enllaços
+  // (zip, APK) a GitHub. Si xoriguer.dev no contesta en 8 s, es prova el mirall.
+  const MIRALLS = ['https://xoriguer.dev/', 'https://xorigu3r.github.io/'];
+  async function baixaJson(u, ms) {
+    const ac = window.AbortController ? new AbortController() : null;
+    const tm = ac ? setTimeout(() => ac.abort(), ms) : 0;
+    try {
+      const r = await fetch(`${u}?t=${Date.now()}`, { cache: 'no-store', signal: ac ? ac.signal : undefined });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return await r.json();
+    } finally { clearTimeout(tm); }
+  }
   async function llegeixVersio() {
-    const r = await fetch(`${URL_VERSIO || `https://xoriguer.dev/versions/${APP}/versio.json`}?t=${Date.now()}`, { cache: 'no-store' });
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    return r.json();
+    if (URL_VERSIO) return baixaJson(URL_VERSIO, 20000);
+    let err;
+    for (const b of MIRALLS) {
+      try { return await baixaJson(`${b}versions/${APP}/versio.json`, 8000); } catch (e) { err = e; }
+    }
+    throw err;
   }
 
   async function actualitzaWeb(j) {

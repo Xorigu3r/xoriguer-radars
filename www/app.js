@@ -547,7 +547,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
 
   // ---------- versió nova ----------
   // L'app no és a Google Play: un cop al dia mira https://xoriguer.dev/versions/radars/versio.json ({versio, apk}).
-  const APP_VERSION = '1.4.7';
+  const APP_VERSION = '1.4.8';
   const URL_VERSIO = 'https://xoriguer.dev/versions/radars/versio.json';
   async function checkNewVersion(manual = false) {
     // app d'Android: s'actualitza sense reinstal·lar (xoriguer-actualitza.js)
