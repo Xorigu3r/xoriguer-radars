@@ -1,5 +1,5 @@
 // Xoriguer · actualitzacions sense reinstal·lar (app d'Android). Còpia idèntica a cada app: l'original és
-// XoriguerAPKs/plantilla/xoriguer-actualitza.js. Fa servir el connector natiu XoriguerActualitza.
+// Xoriguer-Eines/comu/xoriguer-actualitza.js (sincronitza.py). Fa servir el connector natiu XoriguerActualitza.
 //
 // A https://xoriguer.dev/versions/<app>/versio.json (o, si no respon, al mirall https://xorigu3r.github.io/versions/):
 //   web, web_zip, web_sha256, web_mida  -> la darrera versió de la part web (la VERSIO del JS de l'app)

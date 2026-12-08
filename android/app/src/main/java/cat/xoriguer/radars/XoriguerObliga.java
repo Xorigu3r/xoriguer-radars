@@ -54,12 +54,13 @@ import java.util.Locale;
  * Ús (MainActivity.onCreate, després de super.onCreate):  XoriguerObliga.comprova(this, "<app>");
  * A mà (botó «Busca actualitzacions»):                     XoriguerObliga.busca(activity, "<app>");
  * Manifest: INTERNET i REQUEST_INSTALL_PACKAGES.
- * Original: XoriguerAPKs/plantilla/XoriguerObliga.java (cat.xoriguer.radars = paquet de l'app). Integrar: integra_obliga.py
+ * Original: Xoriguer-Eines/comu/XoriguerObliga.java (cat.xoriguer.radars = paquet de l'app). Integrar: integra_obliga.py
  */
 public final class XoriguerObliga {
     private XoriguerObliga() { }
 
     private static final String BASE = "https://xoriguer.dev/versions/";
+    private static final String MIRALL = "https://xorigu3r.github.io/versions/";
     private static final long TORNA = 60L * 60 * 1000;           // en tornar a l'app, com a molt cada hora
     private static final String ACCIO_FI = ".XORIGUER_INSTALLACIO";
 
@@ -94,7 +95,10 @@ public final class XoriguerObliga {
         final Handler h = new Handler(Looper.getMainLooper());
         new Thread(() -> {
             JSONObject j = null;
-            try { j = new JSONObject(llegeix(BASE + app + "/versio.json?t=" + System.currentTimeMillis())); } catch (Throwable ignored) { }
+            // si xoriguer.dev no respon (bloqueig de LaLiga a les IP de Cloudflare), el mirall de GitHub Pages (29/11/2026)
+            for (String base : new String[]{BASE, MIRALL}) {
+                try { j = new JSONObject(llegeix(base + app + "/versio.json?t=" + System.currentTimeMillis())); break; } catch (Throwable ignored) { }
+            }
             final JSONObject jj = j;
             h.post(() -> {
                 try {
