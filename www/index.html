@@ -38,7 +38,7 @@
       <div id="alertDist" class="alert-dist"></div>
       <div id="alertInfo" class="alert-info"></div>
     </section>
-    <div id="tramBox" class="tram-box" hidden>Tram · mitjana <b><span id="tramAvg">–</span><span id="tramLimit"></span></b> km/h</div>
+    <div id="tramBox" class="tram-box" hidden><span>Tram · mitjana</span> <b><span id="tramAvg">–</span><span id="tramLimit"></span></b> <span>km/h</span></div>
     <div id="incBox" class="inc-box" hidden>⚠️ <span id="incText"></span></div>
     <div id="heliBox" class="inc-box heli-box" hidden>🚁 <span id="heliText"></span></div>
 
@@ -58,6 +58,12 @@
 
   <dialog id="settings">
     <h2>Ajustos</h2>
+
+    <label class="row">Idioma
+      <select id="optLang" data-no-t>
+        <option value="">Automàtic · Auto</option><option value="ca">Català</option><option value="es">Español</option><option value="fr">Français</option><option value="en">English</option>
+      </select>
+    </label>
 
     <h3>Avisos</h3>
     <label class="row">Primer avís a <output id="optDistOut"></output>
@@ -159,6 +165,8 @@
     <p class="hint">Dades: DGT (tot Espanya menys Catalunya i País Basc) i OpenStreetMap (Catalunya i País Basc, no oficial). No inclou radars mòbils ni la majoria d'urbans. Mapa: OpenFreeMap · © OpenStreetMap.</p>
   </dialog>
 
+  <script src="i18n.js"></script>
+  <script src="traduccions.js"></script>
   <script src="capacitor.js"></script>
   <script src="xoriguer-actualitza.js"></script>
   <script src="app.js"></script>

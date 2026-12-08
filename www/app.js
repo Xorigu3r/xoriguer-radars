@@ -3,6 +3,13 @@
 /* =========================================================
    Lògica pura (sense DOM): es pot provar amb Node (test.mjs)
    ========================================================= */
+/** Traducció (i18n.js). A node (proves) no hi és: queda en català. */
+const T_ = (s, v) => (typeof I18N !== 'undefined' ? I18N.t(s, v)
+  : (v ? s.replace(/\{(\w+)\}/g, (m, k) => (k in v ? v[k] : m)) : s));
+const llengua = () => (typeof I18N !== 'undefined' ? I18N.llengua : 'ca');
+/** Coma decimal (ca, es, fr) o punt (en). */
+const dec = (x) => (llengua() === 'en' ? String(x) : String(x).replace('.', ','));
+
 const R_EARTH = 6371000;
 const toRad = (d) => (d * Math.PI) / 180;
 const toDeg = (r) => (r * 180) / Math.PI;
@@ -72,23 +79,23 @@ function pickHeading(coords, prevFix, lastHeading) {
 }
 
 function formatDist(m) {
-  if (m >= 950) return `${(m / 1000).toFixed(1).replace('.', ',').replace(',0', '')} km`;
+  if (m >= 950) return `${dec(+(m / 1000).toFixed(1))} km`;
   return `${Math.max(10, Math.round(m / 10) * 10)} m`;
 }
 
 function speechDist(m) {
   if (m >= 950) {
     const km = Math.round(m / 100) / 10;
-    return km === 1 ? '1 quilòmetre' : `${String(km).replace('.', ',')} quilòmetres`;
+    return km === 1 ? T_('1 quilòmetre') : T_('{n} quilòmetres', { n: dec(km) });
   }
-  return `${Math.max(50, Math.round(m / 50) * 50)} metres`;
+  return T_('{n} metres', { n: Math.max(50, Math.round(m / 50) * 50) });
 }
 
 function alertText(radar, dist, speedKmh, overspeed = true) {
-  const what = radar.t === 'tram' ? 'Tram de velocitat mitjana' : 'Radar';
-  let s = `${what} a ${speechDist(dist)}`;
-  if (radar.v) s += `. Límit ${radar.v}`;
-  if (overspeed && radar.v && speedKmh > radar.v + 3) s += `. Vas massa ràpid`;
+  const d = speechDist(dist);
+  let s = radar.t === 'tram' ? T_('Tram de velocitat mitjana a {d}', { d }) : T_('Radar a {d}', { d });
+  if (radar.v) s += '. ' + T_('Límit {v}', { v: radar.v });
+  if (overspeed && radar.v && speedKmh > radar.v + 3) s += '. ' + T_('Vas massa ràpid');
   return s + '.';
 }
 
@@ -148,6 +155,7 @@ function compareVersions(a, b) {
 }
 
 /* ---------- incidències de trànsit (DATEX II de la DGT i del SCT) ---------- */
+// En català; es tradueixen en fer-los servir (T_).
 const INC_LABEL = { accident: 'Accident', retencio: 'Retenció', tall: 'Carretera o carril tallat', obres: 'Obres', obstacle: 'Obstacle a la via', meteo: 'Mal temps', altre: 'Incidència' };
 function incidentKind(type, rec) {
   if (/accident/i.test(rec)) return 'accident';
@@ -179,7 +187,7 @@ function parseIncidents(xml, now = Date.now()) {
   return out;
 }
 function incidentText(inc, dist) {
-  return `${INC_LABEL[inc.kind] || 'Incidència'} a ${speechDist(dist)}${inc.road ? `, ${inc.road.replace(/-/g, ' ')}` : ''}.`;
+  return T_('{que} a {d}', { que: T_(INC_LABEL[inc.kind] || 'Incidència'), d: speechDist(dist) }) + `${inc.road ? `, ${inc.road.replace(/-/g, ' ')}` : ''}.`;
 }
 
 /* ---------- helicòpters de la DGT (ADS-B, experimental) ----------
@@ -209,7 +217,8 @@ function parseHelis(json, pos, list = HELI_DEFAULT, maxAgeS = 90) {
   return out.sort((a, b) => a.dist - b.dist);
 }
 function heliText(h) {
-  return `Helicòpter de la DGT${h.conf === 'probable' ? ', probablement,' : ''} a ${speechDist(h.dist)}.`;
+  const d = speechDist(h.dist);
+  return h.conf === 'probable' ? T_('Helicòpter de la DGT, probablement, a {d}.', { d }) : T_('Helicòpter de la DGT a {d}.', { d });
 }
 
 /** Radars actius segons els ajustos: trams sí/no, radars d'OSM (Catalunya i País Basc) sí/no. */
@@ -272,9 +281,16 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
     tramAvg: true,                             // velocitat mitjana als trams
     incidents: true, roadworks: false,         // incidències de trànsit (APK); obres: n'hi ha moltes, desactivades
     helis: false, heliKm: 15,                  // helicòpters de la DGT per ADS-B (experimental, APK)
+    idioma: '',                                // '' = el del sistema; 'ca' | 'es' | 'fr' | 'en'
   };
   let settings = { ...DEFAULTS };
   try { settings = { ...DEFAULTS, ...JSON.parse(localStorage.getItem('settings') || '{}') }; } catch {}
+  // Idioma: el triat als ajustos o, si és automàtic, el del sistema. Es tradueix l'HTML abans de fer res més.
+  I18N.posa(settings.idioma || '');
+  document.documentElement.lang = I18N.llengua;
+  I18N.tradueix(document.body);
+  const LOC = () => ({ ca: 'ca', es: 'es', fr: 'fr', en: 'en-GB' }[I18N.llengua] || 'ca');
+  const VEU = () => ({ ca: 'ca-ES', es: 'es-ES', fr: 'fr-FR', en: 'en-GB' }[I18N.llengua] || 'ca-ES');
   const saveSettings = () => { try { localStorage.setItem('settings', JSON.stringify(settings)); } catch {} };
 
   let allRadars = [];        // tots els de radars.json
@@ -302,7 +318,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
     awake: Cap.registerPlugin('KeepAwake'),
     veu: Cap.registerPlugin('VeuRadar'),   // connector propi (android/.../VeuRadarPlugin.java)
   } : null;
-  const SORTIDES = { trucada: 'Bluetooth (com una trucada)', altaveu: 'altaveu del mòbil', multimedia: 'multimèdia' };
+  const SORTIDES = { trucada: 'Bluetooth (com una trucada)', altaveu: 'altaveu del mòbil', multimedia: 'multimèdia' };   // es tradueixen en mostrar-les
   let geoWatcherId = null;
   let notifId = 1;
   const appHidden = () => document.visibilityState !== 'visible';
@@ -315,14 +331,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
       // Canal silenciós: el so i la vibració els fa VeuRadar (amb la sortida triada);
       // un so de notificació competiria amb la veu pel Bluetooth.
       await P.notif.createChannel({
-        id: 'radar-avis', name: 'Avisos de radar', description: 'Text de l\'avís (el so el fa la veu)',
+        id: 'radar-avis', name: T_('Avisos de radar'), description: T_('Text de l\'avís (el so el fa la veu)'),
         importance: 2, visibility: 1, vibration: false,
       });
     } catch (e) { console.warn('Notificacions:', e); }
   }
   function nativeNotify(text, stage) {
     P.notif.schedule({ notifications: [{
-      id: notifId++, title: stage === 2 ? 'Radar a prop!' : 'Radar al davant', body: text,
+      id: notifId++, title: stage === 2 ? T_('Radar a prop!') : T_('Radar al davant'), body: text,
       channelId: 'radar-avis', smallIcon: 'ic_stat_radar', iconColor: '#FFA82E', autoCancel: true,
     }] }).catch((e) => console.warn(e));
   }
@@ -330,13 +346,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
   async function nativeAlert(text, xiulets, vibra) {
     try {
       return await P.veu.avisa({
-        text: settings.voice ? text : '', sortida: settings.sortida,
+        text: settings.voice ? text : '', sortida: settings.sortida, idioma: I18N.llengua,
         xiulets: settings.beep ? xiulets : 0, vibra: vibra && settings.vibrate, volumMax: settings.volMax,
       });
     } catch (e) {
       // Si el connector propi falla (veu no preparada…), fem servir l'antic per no quedar mut.
       console.warn('VeuRadar:', e);
-      if (settings.voice && text) P.tts.speak({ text, lang: 'ca-ES', rate: 1.0, volume: 1.0, queueStrategy: 0 }).catch(() => {});
+      if (settings.voice && text) P.tts.speak({ text, lang: VEU(), rate: 1.0, volume: 1.0, queueStrategy: 0 }).catch(() => {});
       return null;
     }
   }
@@ -354,10 +370,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
     allRadars = data.radars || [];
     applyFilters();
     const d = data.generated ? new Date(data.generated) : null;
-    $('#dataInfo').textContent = `${allRadars.length.toLocaleString('ca')} radars` +
-      (d ? ` · dades del ${d.toLocaleDateString('ca')}` : '') +
+    const dia = d ? d.toLocaleDateString(LOC()) : '';
+    $('#dataInfo').textContent = T_('{n} radars', { n: allRadars.length.toLocaleString(LOC()) }) +
+      (d ? ' · ' + T_('dades del {data}', { data: dia }) : '') +
       (data.sources ? ` (DGT ${data.sources.dgt}, OSM ${data.sources.osm})` : '');
-    $('#updInfo').textContent = d ? `Radars del ${d.toLocaleDateString('ca')}${origen ? ` (${origen})` : ''}.` : '';
+    $('#updInfo').textContent = !d ? '' : origen ? T_('Radars del {data} ({origen}).', { data: dia, origen: T_(origen) }) : T_('Radars del {data}.', { data: dia });
   }
   function applyFilters() {
     radars = filterRadars(allRadars, settings);
@@ -373,7 +390,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
     try { cached = JSON.parse(lsGet('radarsCache') || 'null'); } catch {}
     const best = newestData(bundled, cached);
     if (best) useData(best, best === cached ? 'baixats d\'internet' : 'inclosos a l\'app');
-    else $('#dataInfo').textContent = 'No s\'han pogut carregar els radars.';
+    else $('#dataInfo').textContent = T_('No s\'han pogut carregar els radars.');
     const last = +(lsGet('radarsChecked') || 0);
     if (settings.update && Date.now() - last > DAY) updateRadars(false);
   }
@@ -381,8 +398,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
   /** Baixa radars.json d'internet; si és més nou, el desa i el fa servir. */
   async function updateRadars(manual) {
     // A la web publicada, radars.json ja és el d'internet.
-    if (!isNative && location.origin === new URL(REMOTE_RADARS).origin) { if (manual) $('#updInfo').textContent = 'La web ja fa servir els radars més nous.'; return; }
-    if (manual) $('#updInfo').textContent = 'Comprovant…';
+    if (!isNative && location.origin === new URL(REMOTE_RADARS).origin) { if (manual) $('#updInfo').textContent = T_('La web ja fa servir els radars més nous.'); return; }
+    if (manual) $('#updInfo').textContent = T_('Comprovant…');
     try {
       const res = await fetch(REMOTE_RADARS, { cache: 'no-cache' });
       if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -392,12 +409,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
       if (isNewer && data.radars && data.radars.length > 100) {
         lsSet('radarsCache', JSON.stringify(data));
         useData(data, 'baixats d\'internet');
-        if (manual) $('#updInfo').textContent += ' Actualitzats!';
+        if (manual) $('#updInfo').textContent += ' ' + T_('Actualitzats!');
       } else if (manual) {
-        $('#updInfo').textContent = 'Ja tens els radars més nous.';
+        $('#updInfo').textContent = T_('Ja tens els radars més nous.');
       }
     } catch (e) {
-      if (manual) $('#updInfo').textContent = 'No s\'ha pogut connectar. Es fan servir els radars que ja tens.';
+      if (manual) $('#updInfo').textContent = T_('No s\'ha pogut connectar. Es fan servir els radars que ja tens.');
     }
   }
 
@@ -422,10 +439,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
       o.start(t0 + i * 0.22); o.stop(t0 + i * 0.22 + 0.16);
     }
   }
+  // Veu del navegador en l'idioma de l'app (si no n'hi ha cap, la per defecte amb u.lang).
   let caVoice = null;
   function pickVoice() {
     const vs = window.speechSynthesis ? speechSynthesis.getVoices() : [];
-    caVoice = vs.find((v) => /^ca/i.test(v.lang)) || null;
+    const l = I18N.llengua, full = VEU().toLowerCase();
+    caVoice = vs.find((v) => v.lang.toLowerCase().replace('_', '-') === full)
+      || vs.find((v) => v.lang.toLowerCase().startsWith(l)) || null;
   }
   if (window.speechSynthesis) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
   function say(text, delay = settings.beep ? 450 : 0) {
@@ -434,7 +454,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
     if (!window.speechSynthesis) return;
     speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
-    u.lang = 'ca-ES';
+    u.lang = VEU();
     if (caVoice) u.voice = caVoice;
     u.rate = 1.05;
     // Es diu una mica després del xiulet perquè no se solapin.
@@ -471,7 +491,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
   }
   function onFix(c) {
     lastFixAt = Date.now();
-    if (c.accuracy != null && c.accuracy > 100) { setStatus(`GPS imprecís (±${Math.round(c.accuracy)} m)`); return; }
+    if (c.accuracy != null && c.accuracy > 100) { setStatus(T_('GPS imprecís (±{m} m)', { m: Math.round(c.accuracy) })); return; }
     const h = pickHeading(c, prevFix, heading);
     if (h !== heading || !prevFix || distance(prevFix, c) >= 15) prevFix = c;
     heading = h;
@@ -479,7 +499,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
     update(c, kmh);
   }
   function onError(e) {
-    const msg = { 1: 'Cal donar permís d\'ubicació al navegador.', 2: 'No es troba la posició.', 3: 'El GPS no respon.' }[e.code] || e.message;
+    const msg = { 1: T_('Cal donar permís d\'ubicació al navegador.'), 2: T_('No es troba la posició.'), 3: T_('El GPS no respon.') }[e.code] || e.message;
     setStatus(msg, true);
   }
 
@@ -506,7 +526,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
           // Sense cobertura: les tessel·les no arriben, però els avisos continuen.
           if (shown) return; shown = true;
           const msg = $('#mapMsg');
-          msg.textContent = 'Sense connexió: es veu el mapa desat al mòbil; les zones no descarregades surten buides. Els avisos funcionen igual.';
+          msg.textContent = T_('Sense connexió: es veu el mapa desat al mòbil; les zones no descarregades surten buides. Els avisos funcionen igual.');
           msg.hidden = false; setTimeout(() => { msg.hidden = true; shown = false; }, 8000);
         },
       });
@@ -517,7 +537,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
       if (lastPos) mapView.update(lastPos, heading, lastKmh, null);
     }).catch((e) => {
       console.warn('Mapa:', e);
-      setStatus('No s\'ha pogut obrir el mapa.', true);
+      setStatus(T_('No s\'ha pogut obrir el mapa.'), true);
     }).finally(() => { mapLoading = null; });
   }
   let lastPos = null, lastKmh = null;
@@ -547,7 +567,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
 
   // ---------- versió nova ----------
   // L'app no és a Google Play: un cop al dia mira https://xoriguer.dev/versions/radars/versio.json ({versio, apk}).
-  const APP_VERSION = '1.4.8';
+  const APP_VERSION = '1.4.9';
   const URL_VERSIO = 'https://xoriguer.dev/versions/radars/versio.json';
   async function checkNewVersion(manual = false) {
     // app d'Android: s'actualitza sense reinstal·lar (xoriguer-actualitza.js)
@@ -562,25 +582,25 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
       const info = tag && v.apk && compareVersions(tag, APP_VERSION) > 0 ? { tag, url: v.apk } : null;
       lsSet('versionNew', JSON.stringify(info));
       showNewVersion(info);
-      if (manual) $('#verInfo').textContent = info ? `Hi ha la versió ${info.tag}.` : `Tens la versió més nova (v${APP_VERSION}).`;
-    } catch { if (manual) $('#verInfo').textContent = 'No s\'ha pogut comprovar (sense connexió?).'; }
+      if (manual) $('#verInfo').textContent = info ? T_('Hi ha la versió {v}.', { v: info.tag }) : T_('Tens la versió més nova (v{v}).', { v: APP_VERSION });
+    } catch { if (manual) $('#verInfo').textContent = T_('No s\'ha pogut comprovar (sense connexió?).'); }
   }
   function showNewVersion(info) {
     const b = $('#newVersion');
     if (!info) { b.hidden = true; return; }
     b.hidden = false;
-    $('#newVersionText').textContent = `Hi ha una versió nova (${info.tag}).`;
+    $('#newVersionText').textContent = T_('Hi ha una versió nova ({v}).', { v: info.tag });
     $('#newVersionLink').href = info.url;
   }
 
   // ---------- mapa sense connexió ----------
   let dlAbort = null;
-  const mb = (b) => `${(b / 1048576).toFixed(b < 10485760 ? 1 : 0).replace('.', ',')} MB`;
+  const mb = (b) => `${dec((b / 1048576).toFixed(b < 10485760 ? 1 : 0))} MB`;
   async function showSaved() {
     try {
       const m = await loadMapModule();
       const s = m.savedStats();
-      $('#offInfo').textContent = s.tiles ? `Mapa desat al mòbil: ${mb(s.bytes)} (${s.tiles.toLocaleString('ca')} trossos).` : 'Encara no hi ha mapa desat.';
+      $('#offInfo').textContent = s.tiles ? T_('Mapa desat al mòbil: {mida} ({n} trossos).', { mida: mb(s.bytes), n: s.tiles.toLocaleString(LOC()) }) : T_('Encara no hi ha mapa desat.');
     } catch { $('#offInfo').textContent = ''; }
   }
   function currentPosition() {
@@ -596,25 +616,25 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
     if (dlAbort) { dlAbort.abort(); return; }   // segon toc: atura
     const radi = +$('#offRadius').value;
     const conn = navigator.connection && navigator.connection.type;
-    if (conn === 'cellular' && !confirm('Sembla que estàs amb dades mòbils. Descarregar el mapa pot gastar desenes de MB. Vols continuar igualment?')) return;
-    $('#offInfo').textContent = 'Buscant on ets…';
+    if (conn === 'cellular' && !confirm(T_('Sembla que estàs amb dades mòbils. Descarregar el mapa pot gastar desenes de MB. Vols continuar igualment?'))) return;
+    $('#offInfo').textContent = T_('Buscant on ets…');
     let center;
-    try { center = await currentPosition(); } catch { $('#offInfo').textContent = 'No es troba la posició. Activa la ubicació i torna-ho a provar.'; return; }
+    try { center = await currentPosition(); } catch { $('#offInfo').textContent = T_('No es troba la posició. Activa la ubicació i torna-ho a provar.'); return; }
     const m = await loadMapModule();
     dlAbort = new AbortController();
-    btn.textContent = 'Atura la descàrrega';
+    btn.textContent = T_('Atura la descàrrega');
     try {
       const r = await m.downloadArea(center, radi, (p) => {
-        $('#offInfo').textContent = `Descarregant ${Math.round((p.done / p.total) * 100)}% · ${mb(p.bytes)}…`;
+        $('#offInfo').textContent = T_('Descarregant {p}% · {mida}…', { p: Math.round((p.done / p.total) * 100), mida: mb(p.bytes) });
       }, dlAbort.signal);
       const s = m.savedStats();
-      $('#offInfo').textContent = r.aborted ? `Aturat. Mapa desat: ${mb(s.bytes)}.`
-        : `Fet: ${radi} km al voltant d'on ets. Mapa desat: ${mb(s.bytes)}.` + (r.errors ? ` (${r.errors} trossos han fallat; torna-ho a provar)` : '');
+      $('#offInfo').textContent = r.aborted ? T_('Aturat. Mapa desat: {mida}.', { mida: mb(s.bytes) })
+        : T_('Fet: {km} km al voltant d\'on ets. Mapa desat: {mida}.', { km: radi, mida: mb(s.bytes) }) + (r.errors ? ' ' + T_('({n} trossos han fallat; torna-ho a provar)', { n: r.errors }) : '');
     } catch (e) {
-      $('#offInfo').textContent = 'No s\'ha pogut descarregar (sense connexió?).';
+      $('#offInfo').textContent = T_('No s\'ha pogut descarregar (sense connexió?).');
     } finally {
       dlAbort = null;
-      btn.textContent = 'Descarrega el mapa de la zona';
+      btn.textContent = T_('Descarrega el mapa de la zona');
     }
   }
   // ---------- paquets de mapa per regions (només app) ----------
@@ -638,7 +658,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
     const box = $('#pkgList');
     if (!box) return;
     const inst = new Map(installed().map((p) => [p.id, p]));
-    if (!manifest.paquets.length) { box.innerHTML = ''; $('#pkgInfo').textContent = 'Els paquets encara no estan publicats. Torna-ho a mirar més endavant.'; return; }
+    if (!manifest.paquets.length) { box.innerHTML = ''; $('#pkgInfo').textContent = T_('Els paquets encara no estan publicats. Torna-ho a mirar més endavant.'); return; }
     const byCountry = new Map();
     for (const p of manifest.paquets) { if (!byCountry.has(p.pais)) byCountry.set(p.pais, []); byCountry.get(p.pais).push(p); }
     // Botons de país sencer: un sol fitxer si n'hi ha (Espanya), o totes les regions (França, Itàlia…)
@@ -650,9 +670,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
       const bytes = todo.reduce((s, p) => s + p.bytes, 0);
       const b = document.createElement('button');
       b.type = 'button';
-      b.textContent = todo.length ? `${tot(pais).replace(/^t/, "T")} (${mb(bytes)})` : `${pais}: ja ${tot(pais).startsWith("tota") ? "la" : "el"} tens`;
+      b.textContent = todo.length ? `${majuscula(tot(pais))} (${mb(bytes)})` : T_('{pais}: ja és al mòbil', { pais: T_(pais) });
       b.disabled = !todo.length || !!pkgBusy;
-      b.title = whole ? 'Un sol fitxer' : `${todo.length} paquets un darrere l'altre`;
+      b.title = whole ? T_('Un sol fitxer') : T_('{n} paquets un darrere l\'altre', { n: todo.length });
       b.onclick = () => downloadCountry(pais);
       cbox.appendChild(b);
     }
@@ -661,7 +681,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
       const d = document.createElement('details');
       if (pais === 'Espanya') d.open = true;
       const total = list.reduce((s, p) => s + p.bytes, 0);
-      d.innerHTML = `<summary>${pais} <small>(${list.length} paquets, ${mb(total)})</small></summary>`;
+      d.innerHTML = `<summary>${T_(pais)} <small>(${T_('{n} paquets, {mida}', { n: list.length, mida: mb(total) })})</small></summary>`;
       const wholeInst = list.find((p) => p.sencer && inst.has(p.id));
       for (const p of list) {
         const i = inst.get(p.id);
@@ -669,12 +689,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
         const covered = !i && wholeInst && !p.sencer && coveredBy(p, wholeInst);
         const row = document.createElement('div');
         row.className = 'pkg';
-        row.innerHTML = `<span class="n">${p.nom}<small>${mb(p.bytes)}${i ? ` · descarregat (${i.data})${nou ? ' · hi ha versió nova' : ''}` : ''}${covered ? ' · inclòs al paquet sencer' : ''}</small></span>`;
+        row.innerHTML = `<span class="n">${T_(p.nom)}<small>${mb(p.bytes)}${i ? ' · ' + T_('descarregat ({data})', { data: i.data }) + (nou ? ' · ' + T_('hi ha versió nova') : '') : ''}${covered ? ' · ' + T_('inclòs al paquet sencer') : ''}</small></span>`;
         const btn = document.createElement('button');
-        if (covered) { row.appendChild(btn); btn.textContent = 'Inclòs'; btn.disabled = true; d.appendChild(row); continue; }
-        if (pkgBusy === `${p.id}.pmtiles`) { btn.textContent = 'Atura'; btn.onclick = () => Mapes.atura({ fitxer: pkgBusy }); }
-        else if (!i || nou) { btn.textContent = nou ? 'Actualitza' : 'Descarrega'; btn.className = 'get'; btn.onclick = () => downloadPackage(p); }
-        else { btn.textContent = 'Esborra'; btn.onclick = () => removePackage(p); }
+        if (covered) { row.appendChild(btn); btn.textContent = T_('Inclòs'); btn.disabled = true; d.appendChild(row); continue; }
+        if (pkgBusy === `${p.id}.pmtiles`) { btn.textContent = T_('Atura'); btn.onclick = () => Mapes.atura({ fitxer: pkgBusy }); }
+        else if (!i || nou) { btn.textContent = nou ? T_('Actualitza') : T_('Descarrega'); btn.className = 'get'; btn.onclick = () => downloadPackage(p); }
+        else { btn.textContent = T_('Esborra'); btn.onclick = () => removePackage(p); }
         row.appendChild(btn);
         d.appendChild(row);
       }
@@ -682,26 +702,29 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
     }
   }
   if (Mapes) Mapes.addListener('progres', (e) => {
-    $('#pkgInfo').textContent = `Descarregant ${e.fitxer.replace('.pmtiles', '')}: ${mb(e.bytes)}${e.total > 0 ? ` de ${mb(e.total)} (${Math.round((e.bytes / e.total) * 100)}%)` : ''}…`;
+    const nom = e.fitxer.replace('.pmtiles', '');
+    $('#pkgInfo').textContent = e.total > 0
+      ? T_('Descarregant {nom}: {mida} de {total} ({p}%)…', { nom, mida: mb(e.bytes), total: mb(e.total), p: Math.round((e.bytes / e.total) * 100) })
+      : T_('Descarregant {nom}: {mida}…', { nom, mida: mb(e.bytes) });
   });
   async function downloadPackage(p, quiet = false) {
     if (!Mapes || pkgBusy) return false;
     const conn = navigator.connection && navigator.connection.type;
-    if (!quiet && conn === 'cellular' && !confirm(`Sembla que estàs amb dades mòbils i el paquet ocupa ${mb(p.bytes)}. Vols continuar igualment?`)) return false;
+    if (!quiet && conn === 'cellular' && !confirm(T_('Sembla que estàs amb dades mòbils i el paquet ocupa {mida}. Vols continuar igualment?', { mida: mb(p.bytes) }))) return false;
     try {
       const { lliure } = await Mapes.espai();
-      if (lliure < p.bytes * 1.2) { alert(`No hi ha prou espai al mòbil (cal ${mb(p.bytes)}, n'hi ha ${mb(lliure)} de lliure).`); return false; }
+      if (lliure < p.bytes * 1.2) { alert(T_('No hi ha prou espai al mòbil (cal {cal}, n\'hi ha {lliure} de lliure).', { cal: mb(p.bytes), lliure: mb(lliure) })); return false; }
     } catch {}
     pkgBusy = `${p.id}.pmtiles`;
     renderPackages();
     try {
       await Mapes.descarrega({ url: p.url, fitxer: pkgBusy, versio: p.data });
       saveInstalled([...installed().filter((x) => x.id !== p.id), { id: p.id, fitxer: pkgBusy, bounds: p.bounds, bytes: p.bytes, data: p.data }]);
-      $('#pkgInfo').textContent = `${p.nom}: descarregat.`;
+      $('#pkgInfo').textContent = T_('{nom}: descarregat.', { nom: T_(p.nom) });
       applyPackages();
       return true;
     } catch (e) {
-      $('#pkgInfo').textContent = /aturat/.test(e.message || e) ? 'Descàrrega aturada.' : `No s'ha pogut descarregar ${p.nom} (sense connexió?).`;
+      $('#pkgInfo').textContent = /aturat/.test(e.message || e) ? T_('Descàrrega aturada.') : T_('No s\'ha pogut descarregar {nom} (sense connexió?).', { nom: T_(p.nom) });
       return false;
     } finally {
       pkgBusy = null;
@@ -709,14 +732,16 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
     }
   }
   async function removePackage(p) {
-    if (!confirm(`Vols esborrar el mapa de ${p.nom}?`)) return;
+    if (!confirm(T_('Vols esborrar el mapa de {nom}?', { nom: T_(p.nom) }))) return;
     try { await Mapes.esborra({ fitxer: `${p.id}.pmtiles` }); } catch {}
     saveInstalled(installed().filter((x) => x.id !== p.id));
     applyPackages();
     renderPackages();
   }
-  // «Tota Espanya» però «Tot Portugal»
-  const tot = (pais) => (/^(Espanya|França|Itàlia|Andorra)$/.test(pais) ? 'tota' : 'tot') + ' ' + pais;
+  // «tota Espanya» però «tot Portugal» (cada idioma té la seva forma: traduccions.js)
+  const TOT_PAIS = { Espanya: 'tota Espanya', França: 'tota França', Itàlia: 'tota Itàlia', Andorra: 'tota Andorra', Portugal: 'tot Portugal' };
+  const tot = (pais) => (TOT_PAIS[pais] ? T_(TOT_PAIS[pais]) : T_('tot {pais}', { pais: T_(pais) }));
+  const majuscula = (s) => s.charAt(0).toUpperCase() + s.slice(1);
   /** Una regió és dins del paquet sencer si el seu centre hi cau (les Canàries, per exemple, no). */
   function coveredBy(p, whole) {
     const [w, s, e, n] = whole.bounds, cx = (p.bounds[0] + p.bounds[2]) / 2, cy = (p.bounds[1] + p.bounds[3]) / 2;
@@ -732,27 +757,27 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
   }
   async function downloadCountry(pais) {
     const todo = countryTodo(pais);
-    if (!todo.length) { $("#pkgInfo").textContent = `Ja tens ${tot(pais)}.`; return; }
+    if (!todo.length) { $("#pkgInfo").textContent = T_('Ja tens {tot}.', { tot: tot(pais) }); return; }
     const total = todo.reduce((s, p) => s + p.bytes, 0);
-    const desc = todo.length === 1 ? `un fitxer de ${mb(total)}` : `${todo.length} paquets (${mb(total)} en total)`;
-    if (!confirm(`Descarregar el mapa de ${tot(pais)}: ${desc}?\n\nFes-ho amb WiFi i el mòbil carregant: pot trigar una bona estona. Si es talla, en tornar-ho a provar continua des d'on era.`)) return;
+    const desc = todo.length === 1 ? T_('un fitxer de {mida}', { mida: mb(total) }) : T_('{n} paquets ({mida} en total)', { n: todo.length, mida: mb(total) });
+    if (!confirm(T_('Descarregar el mapa de {tot}: {desc}?\n\nFes-ho amb WiFi i el mòbil carregant: pot trigar una bona estona. Si es talla, en tornar-ho a provar continua des d\'on era.', { tot: tot(pais), desc }))) return;
     for (const p of todo) { if (!(await downloadPackage(p, true))) break; }
   }
 
   // ---------- mapa d'una ruta ----------
   async function downloadRoute() {
     const to = $('#routeTo').value.trim();
-    if (!to) { $('#routeInfo').textContent = 'Escriu on vas.'; return; }
+    if (!to) { $('#routeInfo').textContent = T_('Escriu on vas.'); return; }
     if (dlAbort) { dlAbort.abort(); return; }
-    $('#routeInfo').textContent = 'Buscant on ets…';
+    $('#routeInfo').textContent = T_('Buscant on ets…');
     let from;
-    try { from = await currentPosition(); } catch { $('#routeInfo').textContent = 'No es troba la posició. Activa la ubicació.'; return; }
+    try { from = await currentPosition(); } catch { $('#routeInfo').textContent = T_('No es troba la posició. Activa la ubicació.'); return; }
     try {
-      $('#routeInfo').textContent = `Buscant «${to}»…`;
-      const g = await (await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&accept-language=ca&countrycodes=es,ad,fr,pt,it&q=${encodeURIComponent(to)}`)).json();
-      if (!g.length) { $('#routeInfo').textContent = `No trobo «${to}».`; return; }
+      $('#routeInfo').textContent = T_('Buscant «{q}»…', { q: to });
+      const g = await (await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&accept-language=${I18N.llengua}&countrycodes=es,ad,fr,pt,it&q=${encodeURIComponent(to)}`)).json();
+      if (!g.length) { $('#routeInfo').textContent = T_('No trobo «{q}».', { q: to }); return; }
       const dest = { lat: +g[0].lat, lon: +g[0].lon };
-      $('#routeInfo').textContent = 'Calculant la ruta…';
+      $('#routeInfo').textContent = T_('Calculant la ruta…');
       const j = await (await fetch(`${OSRM}${from.lon.toFixed(5)},${from.lat.toFixed(5)};${dest.lon.toFixed(5)},${dest.lat.toFixed(5)}?overview=full&geometries=geojson`)).json();
       if (j.code !== 'Ok') throw new Error('sense ruta');
       const path = j.routes[0].geometry.coordinates.map(([lon, lat]) => ({ lat, lon }));
@@ -762,24 +787,25 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
       const nom = g[0].display_name.split(',')[0];
       // Mida per tros mesurada: ~15 kB al camp, ~120 kB al centre d'una ciutat.
       const lo = Math.max(1, Math.round((tiles.length * 15) / 1024)), hi = Math.max(2, Math.round((tiles.length * 120) / 1024));
-      if (!confirm(`Ruta fins a ${nom}: ${km} km. Es descarregaran ${tiles.length.toLocaleString('ca')} trossos de mapa: entre ${lo} i ${hi} MB (més si passa per ciutats grans). Continuar?`)) { $('#routeInfo').textContent = ''; return; }
+      if (!confirm(T_('Ruta fins a {nom}: {km} km. Es descarregaran {n} trossos de mapa: entre {lo} i {hi} MB (més si passa per ciutats grans). Continuar?',
+        { nom, km, n: tiles.length.toLocaleString(LOC()), lo, hi }))) { $('#routeInfo').textContent = ''; return; }
       dlAbort = new AbortController();
-      $('#routeBtn').textContent = 'Atura la descàrrega';
+      $('#routeBtn').textContent = T_('Atura la descàrrega');
       const r = await m.downloadTiles(tiles, (p) => {
-        $('#routeInfo').textContent = `Ruta fins a ${nom}: ${Math.round((p.done / p.total) * 100)}% · ${mb(p.bytes)}…`;
+        $('#routeInfo').textContent = T_('Ruta fins a {nom}: {p}% · {mida}…', { nom, p: Math.round((p.done / p.total) * 100), mida: mb(p.bytes) });
       }, dlAbort.signal);
-      $('#routeInfo').textContent = r.aborted ? 'Aturat.' : `Fet: mapa de la ruta fins a ${nom} (${km} km) desat.` + (r.errors ? ` ${r.errors} trossos han fallat.` : '');
+      $('#routeInfo').textContent = r.aborted ? T_('Aturat.') : T_('Fet: mapa de la ruta fins a {nom} ({km} km) desat.', { nom, km }) + (r.errors ? ' ' + T_('{n} trossos han fallat.', { n: r.errors }) : '');
       showSaved();
     } catch (e) {
-      $('#routeInfo').textContent = 'No s\'ha pogut calcular o descarregar la ruta (sense connexió?).';
+      $('#routeInfo').textContent = T_('No s\'ha pogut calcular o descarregar la ruta (sense connexió?).');
     } finally {
       dlAbort = null;
-      $('#routeBtn').textContent = 'Descarrega el mapa de la ruta';
+      $('#routeBtn').textContent = T_('Descarrega el mapa de la ruta');
     }
   }
 
   async function clearMap() {
-    if (!confirm('Vols esborrar el mapa desat al mòbil? Es tornarà a baixar d\'internet quan el facis servir.')) return;
+    if (!confirm(T_('Vols esborrar el mapa desat al mòbil? Es tornarà a baixar d\'internet quan el facis servir.'))) return;
     const m = await loadMapModule();
     await m.clearSaved();
     showSaved();
@@ -789,8 +815,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
     lastPos = pos; lastKmh = kmh;
     if (!appHidden()) checkMapStyle();
     $('#speed').textContent = kmh == null ? '–' : Math.round(kmh);
-    $('#heading').textContent = heading == null ? 'esperant rumb…' : `rumb ${Math.round(heading)}°`;
-    setStatus(heading == null ? 'Comença a moure\'t per saber cap on vas' : 'Vigilant');
+    $('#heading').textContent = heading == null ? T_('esperant rumb…') : T_('rumb {g}°', { g: Math.round(heading) });
+    setStatus(heading == null ? T_('Comença a moure\'t per saber cap on vas') : T_('Vigilant'));
 
     const look = Math.max(settings.first, 2500);
     const ahead = findAhead(pos, heading, radars, look);
@@ -834,7 +860,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
           if (distance(pos, start) < 80 && angleDiff(bearing(pos, end), heading) < 60) {
             const v = start.v || end.v || null;
             tram = { g, end, v, t0: now, dist: 0, last: pos, warnedAt: 0, minEndDist: distance(pos, end), road: start.r };
-            if (settings.voice) say(v ? `Inici del tram. Mitjana màxima ${v}.` : 'Inici del tram de velocitat mitjana.');
+            if (settings.voice) say(v ? T_('Inici del tram. Mitjana màxima {v}.', { v }) : T_('Inici del tram de velocitat mitjana.'));
             break;
           }
         }
@@ -855,13 +881,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
     // Avís si la mitjana és alta (després de 400 m perquè no surti per un cop d'accelerador a l'inici).
     if (tram.v && tram.dist > 400 && avg > tram.v + 1 && now - tram.warnedAt > 60000) {
       tram.warnedAt = now;
-      const t = `Mitjana ${Math.round(avg)}. Abaixa la velocitat.`;
+      const t = T_('Mitjana {v}. Abaixa la velocitat.', { v: Math.round(avg) });
       if (isNative) nativeAlert(t, 1, true); else { beep(1); say(t); }
     }
     // Final: hem arribat a l'altre extrem i ens n'allunyem, o ja hem fet massa camí.
     const passed = tram.minEndDist < 120 && toEnd > tram.minEndDist + 60;
     if (passed || tram.dist > 40000 || now - tram.t0 > 3600000) {
-      if (settings.voice && passed) say(`Fi del tram. Mitjana ${Math.round(avg)}.`);
+      if (settings.voice && passed) say(T_('Fi del tram. Mitjana {v}.', { v: Math.round(avg) }));
       tram = null;
       $('#tramBox').hidden = true;
     }
@@ -878,7 +904,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
     const n = ahead[0];
     if (!n) { $('#incBox').hidden = true; return; }
     $('#incBox').hidden = false;
-    $('#incText').textContent = `${INC_LABEL[n.radar.kind]} a ${formatDist(n.dist)}${n.radar.road ? ` · ${n.radar.road}` : ''}`;
+    $('#incText').textContent = T_('{que} a {d}', { que: T_(INC_LABEL[n.radar.kind]), d: formatDist(n.dist) }) + (n.radar.road ? ` · ${n.radar.road}` : '');
     $('#incBox').dataset.kind = n.radar.kind;
     if (n.dist <= Math.max(settings.first, 1000) && !incAlerted.has(n.radar.id)) {
       incAlerted.set(n.radar.id, now);
@@ -903,7 +929,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
       } catch (e) { console.warn('Incidències', url, e); }
     }
     if (all.length) { incidents = all; incLoadedAt = Date.now(); }
-    $('#incInfo').textContent = incLoadedAt ? `${incidents.length.toLocaleString('ca')} incidències carregades a les ${new Date(incLoadedAt).toLocaleTimeString('ca', { hour: '2-digit', minute: '2-digit' })}.` : 'No s\'han pogut carregar les incidències.';
+    $('#incInfo').textContent = incLoadedAt ? T_('{n} incidències carregades a les {h}.', { n: incidents.length.toLocaleString(LOC()), h: new Date(incLoadedAt).toLocaleTimeString(LOC(), { hour: '2-digit', minute: '2-digit' }) }) : T_('No s\'han pogut carregar les incidències.');
     if (mapView) mapView.setIncidents(incidents.filter((i) => settings.roadworks || i.kind !== 'obres'));
   }
   function startIncidents() {
@@ -938,9 +964,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
       const json = typeof r.data === 'string' ? JSON.parse(r.data) : r.data;
       if (r.status === 200) {
         helis = parseHelis(json, pos, heliList).filter((h) => h.dist <= settings.heliKm * 1000);
-        $('#heliInfo').textContent = `Última consulta: ${new Date().toLocaleTimeString('ca', { hour: '2-digit', minute: '2-digit' })} · ${helis.length ? `${helis.length} helicòpter${helis.length > 1 ? 's' : ''} de la DGT a prop` : 'cap helicòpter de la DGT detectat'} (no detectar-ne cap no vol dir que no n'hi hagi).`;
+        const res = !helis.length ? T_('cap helicòpter de la DGT detectat') : helis.length === 1 ? T_('1 helicòpter de la DGT a prop') : T_('{n} helicòpters de la DGT a prop', { n: helis.length });
+        $('#heliInfo').textContent = T_('Última consulta: {h} · {res} (no detectar-ne cap no vol dir que no n\'hi hagi).',
+          { h: new Date().toLocaleTimeString(LOC(), { hour: '2-digit', minute: '2-digit' }), res });
       }
-    } catch (e) { console.warn('Helicòpters:', e); $('#heliInfo').textContent = 'No s\'ha pogut consultar el servei d\'aeronaus (sense connexió?).'; }
+    } catch (e) { console.warn('Helicòpters:', e); $('#heliInfo').textContent = T_('No s\'ha pogut consultar el servei d\'aeronaus (sense connexió?).'); }
     finally { heliBusy = false; }
     if (mapView && mapView.setHelis) mapView.setHelis(helis);
   }
@@ -953,7 +981,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
     const h = helis.filter((x) => x.dist <= settings.heliKm * 1000).sort((a, b) => a.dist - b.dist)[0];
     if (!h) { $('#heliBox').hidden = true; return; }
     $('#heliBox').hidden = false;
-    $('#heliText').textContent = `Helicòpter DGT${h.conf === 'probable' ? ' (probable)' : ''} a ${formatDist(h.dist)}${h.reg ? ` · ${h.reg}` : ''}${h.altM ? ` · ${h.altM} m d'alçada` : ''}`;
+    $('#heliText').textContent = (h.conf === 'probable' ? T_('Helicòpter DGT (probable) a {d}', { d: formatDist(h.dist) }) : T_('Helicòpter DGT a {d}', { d: formatDist(h.dist) }))
+      + (h.reg ? ` · ${h.reg}` : '') + (h.altM ? ' · ' + T_('{m} m d\'alçada', { m: h.altM }) : '');
     // Avís en entrar al radi i un altre si s'acosta a menys de 3 km.
     const e = heliAlerted.get(h.id);
     const near = h.dist <= 3000;
@@ -965,7 +994,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
   }
 
   function fireAlert(a, stage, kmh) {
-    const text = isZone(a.radar) ? 'Zona de control de velocitat. Respecta els límits.'
+    const text = isZone(a.radar) ? T_('Zona de control de velocitat. Respecta els límits.')
       : alertText(a.radar, a.dist, kmh || 0, settings.overspeed);
     if (isNative) {
       // App Android: tot el so (xiulets + veu) el fa VeuRadar, visible o amb la pantalla apagada.
@@ -988,29 +1017,29 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
     // França: zona de control, sense distància ni posició (la llei no ho permet).
     if (zone && a.dist <= zoneDistance(a.radar) + 300) {
       box.className = 'alert warn';
-      $('#alertTitle').textContent = 'Zona de control de velocitat';
+      $('#alertTitle').textContent = T_('Zona de control de velocitat');
       $('#alertDist').textContent = '';
-      $('#alertInfo').textContent = 'França: la llei no permet indicar on és el radar';
+      $('#alertInfo').textContent = T_('França: la llei no permet indicar on és el radar');
       $('#limit').hidden = true;
       return;
     }
     if (!a || zone || a.dist > settings.first) {
       box.className = 'alert idle';
-      $('#alertTitle').textContent = 'Cap radar al davant';
+      $('#alertTitle').textContent = T_('Cap radar al davant');
       $('#alertDist').textContent = '';
-      $('#alertInfo').textContent = a && !zone ? `Següent a ${formatDist(a.dist)}` : '';
+      $('#alertInfo').textContent = a && !zone ? T_('Següent a {d}', { d: formatDist(a.dist) }) : '';
       $('#limit').hidden = true;
       return;
     }
     const r = a.radar;
     box.className = 'alert ' + (a.dist <= settings.second ? 'near' : 'warn');
-    $('#alertTitle').textContent = r.t === 'tram' ? 'Tram de velocitat mitjana' : 'Radar fix';
+    $('#alertTitle').textContent = r.t === 'tram' ? T_('Tram de velocitat mitjana') : T_('Radar fix');
     $('#alertDist').textContent = formatDist(a.dist);
     const bits = [];
     if (r.r) bits.push(r.r);
-    if (r.pk != null) bits.push(`PK ${String(r.pk).replace('.', ',')}`);
-    if (r.to) bits.push(`sentit ${r.to.charAt(0) + r.to.slice(1).toLowerCase()}`);
-    bits.push({ dgt: 'DGT', sct: 'SCT', fr: 'França', osm: 'OSM' }[r.s] || r.s);
+    if (r.pk != null) bits.push(T_('PK {pk}', { pk: dec(r.pk) }));
+    if (r.to) bits.push(T_('sentit {to}', { to: r.to.charAt(0) + r.to.slice(1).toLowerCase() }));
+    bits.push({ dgt: 'DGT', sct: 'SCT', fr: T_('França'), osm: 'OSM' }[r.s] || r.s);
     $('#alertInfo').textContent = bits.join(' · ');
     const lim = $('#limit');
     lim.hidden = !r.v;
@@ -1026,46 +1055,46 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
   // ---------- engegar / aturar ----------
   async function startNative() {
     await nativeSetup();
-    setStatus('Buscant GPS…');
+    setStatus(T_('Buscant GPS…'));
     try {
       geoWatcherId = await P.geo.addWatcher({
-        backgroundTitle: 'Xoriguer Radars està vigilant',
-        backgroundMessage: 'Avisa dels radars que tens al davant, també amb la pantalla apagada.',
+        backgroundTitle: T_('Xoriguer Radars està vigilant'),
+        backgroundMessage: T_('Avisa dels radars que tens al davant, també amb la pantalla apagada.'),
         requestPermissions: true, stale: false, distanceFilter: 5,
       }, (loc, err) => {
         if (err) {
           if (err.code === 'NOT_AUTHORIZED') {
             stop();
-            setStatus('Cal permís d\'ubicació («Permet sempre»).', true);
-            if (confirm('Xoriguer Radars necessita la ubicació. Vols obrir els permisos de l\'app?')) P.geo.openSettings();
-          } else setStatus(err.message || 'Error de GPS', true);
+            setStatus(T_('Cal permís d\'ubicació («Permet sempre»).'), true);
+            if (confirm(T_('Xoriguer Radars necessita la ubicació. Vols obrir els permisos de l\'app?'))) P.geo.openSettings();
+          } else setStatus(err.message || T_('Error de GPS'), true);
           return;
         }
         if (loc) onFix({ lat: loc.latitude, lon: loc.longitude, heading: loc.bearing, speed: loc.speed, accuracy: loc.accuracy });
       });
-    } catch (e) { setStatus('No s\'ha pogut engegar el GPS: ' + (e.message || e), true); }
+    } catch (e) { setStatus(T_('No s\'ha pogut engegar el GPS: {e}', { e: e.message || e }), true); }
   }
 
   function start(demo = false) {
     if (running) stop();
     ensureAudio();
-    if (isNative && settings.voice && !demo) say('Avisador engegat', 0);
-    if (isNative && settings.voice && demo) say('Mode demostració', 0);
+    if (isNative && settings.voice && !demo) say(T_('Avisador engegat'), 0);
+    if (isNative && settings.voice && demo) say(T_('Mode demostració'), 0);
     // Desbloqueja la veu del navegador: cal una primera locució dins d'un gest de l'usuari.
     if (!isNative && window.speechSynthesis && settings.voice) {
-      const u = new SpeechSynthesisUtterance(demo ? 'Mode demostració' : 'Avisador engegat');
-      u.lang = 'ca-ES'; if (caVoice) u.voice = caVoice;
+      const u = new SpeechSynthesisUtterance(demo ? T_('Mode demostració') : T_('Avisador engegat'));
+      u.lang = VEU(); if (caVoice) u.voice = caVoice;
       speechSynthesis.speak(u);
     }
     running = true; heading = null; prevFix = null; alerted.clear(); tram = null;
     document.body.classList.add('running');
-    $('#startBtn').textContent = 'Atura';
+    $('#startBtn').textContent = T_('Atura');
     requestWake();
     startIncidents();
     if (demo) return startDemo();
     if (isNative) { startNative(); return; }
-    if (!('geolocation' in navigator)) { setStatus('Aquest navegador no té GPS.', true); return; }
-    setStatus('Buscant GPS…');
+    if (!('geolocation' in navigator)) { setStatus(T_('Aquest navegador no té GPS.'), true); return; }
+    setStatus(T_('Buscant GPS…'));
     watchId = navigator.geolocation.watchPosition(onPosition, onError, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
   }
   function stop() {
@@ -1078,8 +1107,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
     tram = null; $('#tramBox').hidden = true; $('#incBox').hidden = true; $('#heliBox').hidden = true; helis = []; heliAlerted.clear();
     releaseWake();
     document.body.classList.remove('running');
-    $('#startBtn').textContent = 'Engega';
-    setStatus('Aturat');
+    $('#startBtn').textContent = T_('Engega');
+    setStatus(T_('Aturat'));
     showNext(null, null);
     $('#speed').textContent = '–';
     $('#heading').textContent = '';
@@ -1101,9 +1130,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
   }
   async function startDemo() {
     const pool = radars.filter((r) => r.t === 'fix' && (r.s === 'dgt' || r.d != null));
-    if (!pool.length) { setStatus('No hi ha radars carregats.', true); return; }
-    setStatus('Demo: calculant una ruta per carretera…');
-    let path = null;
+    if (!pool.length) { setStatus(T_('No hi ha radars carregats.'), true); return; }
+    setStatus(T_('Demo: calculant una ruta per carretera…'));
+    let path = null, recta = false;
     for (let i = 0; i < 4 && !path && running; i++) {
       const target = pool[Math.floor(Math.random() * pool.length)];
       // Si el radar té sentit conegut (OSM), hi anem en aquest sentit.
@@ -1112,11 +1141,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
       if (!path && i === 3) {
         // Sense connexió: com abans, en línia recta.
         path = [destination(target, (brg + 180) % 360, 2500), destination(target, brg, 800)];
-        setStatus('Demo sense connexió: en línia recta (no segueix la carretera).');
+        recta = true;
+        setStatus(T_('Demo sense connexió: en línia recta (no segueix la carretera).'));
       }
     }
     if (!running || !path) return;
-    if (!/recta/.test($('#status').textContent)) setStatus('Demo');
+    if (!recta) setStatus(T_('Demo'));
     const acc = pathLengths(path);
     const speed = 30; // m/s = 108 km/h
     let d = 0;
@@ -1133,7 +1163,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
 
   // Avisa si el GPS deixa de donar posicions.
   setInterval(() => {
-    if (running && (watchId != null || geoWatcherId != null) && lastFixAt && Date.now() - lastFixAt > 15000) setStatus('Sense senyal de GPS', true);
+    if (running && (watchId != null || geoWatcherId != null) && lastFixAt && Date.now() - lastFixAt > 15000) setStatus(T_('Sense senyal de GPS'), true);
   }, 5000);
 
   // ---------- ajustos ----------
@@ -1145,6 +1175,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
     };
     slider('optDist', 'first');
     slider('optDist2', 'second');
+    // Idioma: es desa i es torna a carregar la pàgina (així tot surt en l'idioma nou)
+    const lang = $('#optLang');
+    lang.value = settings.idioma || '';
+    lang.onchange = () => {
+      settings.idioma = lang.value; saveSettings();
+      if (running) stop();
+      location.reload();
+    };
     // Colors del mapa
     const ms = $('#optMapStyle');
     ms.value = settings.mapStyle;
@@ -1161,8 +1199,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
       const el = $(`#opt-${id}`);
       el.checked = settings[k];
       el.onchange = () => {
-        if (k === 'map' && el.checked && !confirm(
-          'El mapa fa servir dades mòbils:\n• per autopista, uns 5–6 MB per hora\n• dins d\'una ciutat gran, fins a 1,5 MB per quilòmetre el primer cop\n\nEls trajectes repetits gasten molt menys. També gasta més bateria, perquè vol la pantalla encesa.\n\nEls avisos funcionen igual sense mapa. Vols activar-lo?')) {
+        if (k === 'map' && el.checked && !confirm(T_(
+          'El mapa fa servir dades mòbils:\n• per autopista, uns 5–6 MB per hora\n• dins d\'una ciutat gran, fins a 1,5 MB per quilòmetre el primer cop\n\nEls trajectes repetits gasten molt menys. També gasta més bateria, perquè vol la pantalla encesa.\n\nEls avisos funcionen igual sense mapa. Vols activar-lo?'))) {
           el.checked = false; return;
         }
         settings[k] = el.checked; saveSettings();
@@ -1178,7 +1216,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
     }
     $('#updBtn').onclick = () => updateRadars(true);
     $('#verBtn').onclick = () => checkNewVersion(true);
-    $('#verInfo').textContent = `Versió instal·lada: v${APP_VERSION}.`;
+    $('#verInfo').textContent = T_('Versió instal·lada: v{v}.', { v: APP_VERSION });
     $('#offBtn').onclick = downloadMap;
     $('#routeBtn').onclick = downloadRoute;
     $('#settingsBtn').addEventListener('click', () => { if (isNative) loadManifest(); });
@@ -1191,9 +1229,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
       const text = alertText({ t: 'fix', v: 100 }, 1000, 0);
       if (isNative) {
         const r = await nativeAlert(text, 2, true);
-        $('#outInfo').textContent = r ? `Ha sonat per: ${SORTIDES[r.sortida] || r.sortida}` +
-          (r.idioma && r.idioma !== 'ca' ? ' · el mòbil no té veu catalana (instal·la-la als ajustos de Text a veu)' : '')
-          : 'No s\'ha pogut fer servir la veu nova; ha sonat per la de sempre.';
+        $('#outInfo').textContent = r ? T_('Ha sonat per: {s}', { s: SORTIDES[r.sortida] ? T_(SORTIDES[r.sortida]) : r.sortida }) +
+          (r.idioma && r.idioma !== I18N.llengua ? ' · ' + T_('el mòbil no té veu catalana (instal·la-la als ajustos de Text a veu)') : '')
+          : T_('No s\'ha pogut fer servir la veu nova; ha sonat per la de sempre.');
         return;
       }
       ensureAudio(); beep(2); vibrate([250, 120, 250]);
@@ -1204,7 +1242,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
       if (!isNative) return;
       try {
         const e = await P.veu.estat();
-        $('#outInfo').textContent = e.bluetooth ? 'Bluetooth de veu connectat (cotxe o auriculars).' : 'Cap Bluetooth de veu connectat.';
+        $('#outInfo').textContent = e.bluetooth ? T_('Bluetooth de veu connectat (cotxe o auriculars).') : T_('Cap Bluetooth de veu connectat.');
       } catch { $('#outInfo').textContent = ''; }
     });
     $('#demoBtn').onclick = () => { $('#settings').close(); start(true); };

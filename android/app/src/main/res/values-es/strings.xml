@@ -1,0 +1,5 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <!-- Notificació fixa del GPS en segon pla. app_name no es tradueix (és a values/). -->
+    <string name="capacitor_background_geolocation_notification_channel_name">Vigilancia de radares</string>
+</resources>

@@ -47,6 +47,7 @@ public class VeuRadarPlugin extends Plugin {
     private TextToSpeech tts;
     private boolean ttsReady = false;
     private String idioma = "";
+    private String idiomaTriat = null;       // idioma de l'app demanat (avisa({idioma}))
     private AudioManager am;
     private final Handler main = new Handler(Looper.getMainLooper());
 
@@ -64,14 +65,7 @@ public class VeuRadarPlugin extends Plugin {
         am = (AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
         tts = new TextToSpeech(getContext(), status -> {
             if (status != TextToSpeech.SUCCESS) return;
-            Locale ca = new Locale("ca", "ES");
-            if (tts.isLanguageAvailable(ca) >= TextToSpeech.LANG_AVAILABLE) {
-                tts.setLanguage(ca);
-                idioma = "ca";
-            } else {
-                tts.setLanguage(new Locale("es", "ES"));
-                idioma = "es";
-            }
+            triaIdioma("ca");
             tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                 @Override public void onStart(String id) { }
                 @Override public void onDone(String id) { finalitza(id); }
@@ -85,6 +79,31 @@ public class VeuRadarPlugin extends Plugin {
     protected void handleOnDestroy() {
         allibera();
         if (tts != null) tts.shutdown();
+    }
+
+    /**
+     * Idioma de la veu segons el de l'app ('ca', 'es', 'fr', 'en'). Català: si el mòbil no en té, castellà.
+     * Si no hi ha veu en aquell idioma, es queda la del motor i `idioma` diu la que sona (l'app ho avisa).
+     */
+    private void triaIdioma(String codi) {
+        if (codi == null || !codi.matches("ca|es|fr|en")) codi = "ca";
+        if (codi.equals(idiomaTriat)) return;
+        idiomaTriat = codi;
+        Locale[] prova;
+        switch (codi) {
+            case "es": prova = new Locale[] { new Locale("es", "ES") }; break;
+            case "fr": prova = new Locale[] { new Locale("fr", "FR") }; break;
+            case "en": prova = new Locale[] { new Locale("en", "GB"), new Locale("en", "US") }; break;
+            default:   prova = new Locale[] { new Locale("ca", "ES"), new Locale("es", "ES") };
+        }
+        for (Locale l : prova) {
+            if (tts.isLanguageAvailable(l) >= TextToSpeech.LANG_AVAILABLE) {
+                tts.setLanguage(l);
+                idioma = l.getLanguage();
+                return;
+            }
+        }
+        idioma = "";
     }
 
     /** Estat per als ajustos: si la veu és a punt, en quin idioma, i si hi ha Bluetooth de veu. */
@@ -102,6 +121,7 @@ public class VeuRadarPlugin extends Plugin {
     public void avisa(PluginCall call) {
         if (!ttsReady) { call.reject("La veu encara no és a punt"); return; }
         final String text = call.getString("text", "");
+        final String idiomaApp = call.getString("idioma", "ca");
         String sortida = call.getString("sortida", "auto");
         final int xiulets = Math.max(0, Math.min(4, call.getInt("xiulets", 0)));
         final boolean vibra = Boolean.TRUE.equals(call.getBoolean("vibra", false));
@@ -116,6 +136,7 @@ public class VeuRadarPlugin extends Plugin {
             // Un avís nou talla l'anterior.
             tts.stop();
             allibera();
+            triaIdioma(idiomaApp);
             final int gen = ++generacio;
             rutaActiva = ruta;
             if (vibra) vibra(xiulets >= 3);
