@@ -3,6 +3,7 @@
 //
 // A https://xoriguer.dev/versions/<app>/versio.json (o, si no respon, al mirall https://xorigu3r.github.io/versions/):
 //   web, web_zip, web_sha256, web_mida  -> la darrera versió de la part web (la VERSIO del JS de l'app)
+//   web_firma                           -> signatura ECDSA de munta.py (12/12/2026): les APK noves no instal·len res sense
 //   apk_min                             -> versionCode mínim de l'APK que la pot fer servir
 //   apk, apk_codi, versio               -> la darrera APK (per quan cal reinstal·lar)
 //
@@ -142,7 +143,7 @@
             if (tot) barra.firstChild.style.width = Math.min(100, (e.bytes / tot) * 100) + '%';
           });
           try {
-            const { cami } = await P.baixa({ url: j.web_zip, sha256: j.web_sha256 || '', versio: j.web });
+            const { cami } = await P.baixa({ url: j.web_zip, sha256: j.web_sha256 || '', versio: j.web, app: APP, firma: j.web_firma || '', apkMin: j.apk_min || 0 });
             p.textContent = t('aplicant');
             barra.firstChild.style.width = '100%';
             ls.set('acabaDActualitzar', j.web);
@@ -166,7 +167,8 @@
       { text: t('tard'), valor: 'tard' },
       { text: t('baixaApk'), valor: 'ok', primari: true },
     ]);
-    if (v === 'ok') P.obre({ url: j.apk }).catch(() => window.open(j.apk, '_blank'));
+    // només enllaços https de xoriguer.dev o del mirall (XoriguerActualitza.obre ho comprova)
+    if (v === 'ok') P.obre({ url: j.apk }).catch(() => dialeg(t('errBaixa'), '', [{ text: 'OK', primari: true, valor: 'ok' }]));
     return v;
   }
 
@@ -195,7 +197,9 @@
       diu(t('error'));
       return true;
     }
-    const webNova = j.web && j.web_zip && mesNova(j.web, VERSIO) && (info.apkCodi || 0) >= (j.apk_min || 0) && j.web !== info.fallida;
+    // les APK que exigeixen signatura (info.firma) no ofereixen una versió sense web_firma ni sha256
+    const signada = !info.firma || (j.web_firma && j.web_sha256);
+    const webNova = j.web && j.web_zip && signada && mesNova(j.web, VERSIO) && (info.apkCodi || 0) >= (j.apk_min || 0) && j.web !== info.fallida;
     const apkNova = j.apk && j.apk_codi && j.apk_codi > (info.apkCodi || 0);
     // «Més tard» només val fins que es torna a obrir l'app: llavors torna a avisar
     if (webNova) {

@@ -23,7 +23,15 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.security.KeyFactory;
 import java.security.MessageDigest;
+import java.security.PublicKey;
+import java.security.Signature;
+import java.security.spec.X509EncodedKeySpec;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
@@ -35,6 +43,11 @@ import java.util.zip.ZipInputStream;
  * xoriguer.dev, checks its sha256, builds a full copy (the APK's files + the zip on top) in
  * files/web/<version>/ and switches to it. Same origin (https://localhost): the saved data stays.
  *
+ * Signed (12/12/2026): munta.py signs "xoriguer-web-v1\n<app>\n<version>\n<sha256>\n<apk_min>" with the key
+ * ~/android-tools/claus/xoriguer-web-signa.pem (ECDSA P-256, never in a repo); the public key is CLAU_PUBLICA below.
+ * Without a valid signature (web_firma in versio.json) nothing is installed. Downloads only over https from HOSTS,
+ * redirects included; obre() only opens https links to HOSTS_OBRE.
+ *
  * Safety: the new version must call confirma() once it has started. If it doesn't after 3 launches,
  * the app goes back to the version inside the APK. When a newer APK is installed, Capacitor itself
  * goes back to the APK's files (isNewBinary).
@@ -44,6 +57,14 @@ public class XoriguerActualitza extends Plugin {
     private static final String CAP_PREFS = "CapWebViewSettings";
     private static final String CAP_PATH = "serverBasePath";
     private static final int INTENTS_MAX = 3;
+    /** Public half of ~/android-tools/claus/xoriguer-web-signa.pem (X.509, base64). Changing it means a new APK for every app. */
+    private static final String CLAU_PUBLICA =
+            "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEoa3ykSqgMiG3MHOGaztxViXha7kNev15oCmvBwLhngC1+N2HvwTk4HjoqgtzxqsOhW6gDd/TG2hM6cAgzOdyYw==";
+    /** Where the web zip may come from (also after a redirect). */
+    private static final Set<String> HOSTS = new HashSet<>(Arrays.asList("xoriguer.dev", "xorigu3r.github.io"));
+    /** What obre() may open in the browser: the APK on xoriguer.dev, R2 or the mirror's GitHub release. */
+    private static final Set<String> HOSTS_OBRE = new HashSet<>(Arrays.asList(
+            "xoriguer.dev", "baixades.xoriguer.dev", "xorigu3r.github.io", "github.com"));
 
     private SharedPreferences prefs() { return getContext().getSharedPreferences("xoriguer_actualitza", Context.MODE_PRIVATE); }
     private SharedPreferences cap() { return getContext().getSharedPreferences(CAP_PREFS, Activity.MODE_PRIVATE); }
@@ -83,6 +104,7 @@ public class XoriguerActualitza extends Plugin {
         String cami = cap().getString(CAP_PATH, "");
         r.put("baixada", cami != null && !cami.isEmpty() && new File(cami).exists());
         r.put("fallida", prefs().getString("fallida", ""));
+        r.put("firma", true);   // this APK only accepts signed updates (web_firma)
         call.resolve(r);
     }
 
@@ -96,10 +118,24 @@ public class XoriguerActualitza extends Plugin {
     @PluginMethod
     public void baixa(PluginCall call) {
         String url = call.getString("url");
-        String sha = call.getString("sha256", "");
+        String sha = call.getString("sha256", "").toLowerCase(java.util.Locale.ROOT);
         String versio = call.getString("versio", "");
-        if (url == null || versio.isEmpty() || !versio.matches("[0-9A-Za-z._-]+")) {
+        String app = call.getString("app", "");
+        String firma = call.getString("firma", "");
+        // getLong() de Capacitor torna el valor per defecte si el número arriba com a Integer: es llegeix tal qual
+        Object apkMinO = call.getData().opt("apkMin");
+        long apkMin = apkMinO instanceof Number ? ((Number) apkMinO).longValue() : 0;
+        if (url == null || versio.isEmpty() || !versio.matches("[0-9A-Za-z._-]+") || !sha.matches("[0-9a-f]{64}")
+                || app.isEmpty() || firma.isEmpty() || !hostPermes(url, HOSTS)) {
             call.reject("dades incorrectes");
+            return;
+        }
+        if (!firmaBona(app, versio, sha, apkMin, firma)) {
+            call.reject("signatura incorrecta");
+            return;
+        }
+        if (codiVersio() < apkMin) {
+            call.reject("cal l'APK nova");
             return;
         }
         new Thread(() -> {
@@ -108,7 +144,7 @@ public class XoriguerActualitza extends Plugin {
             File tmp = new File(arrel(), versio + ".tmp");
             try {
                 descarrega(url, zip);
-                if (!sha.isEmpty() && !sha.equalsIgnoreCase(sha256(zip))) throw new Exception("sha256 no coincideix");
+                if (!sha.equals(sha256(zip))) throw new Exception("sha256 no coincideix");
                 esborra(tmp);
                 tmp.mkdirs();
                 copiaAssets(getContext().getAssets(), "public", tmp);   // the APK's files (cordova.js, etc.)
@@ -161,8 +197,13 @@ public class XoriguerActualitza extends Plugin {
     /** Opens a link outside the app (the APK download goes to the browser, which then offers to install it). */
     @PluginMethod
     public void obre(PluginCall call) {
+        String url = call.getString("url", "");
+        if (!hostPermes(url, HOSTS_OBRE)) {
+            call.reject("enllaç no permès");
+            return;
+        }
         try {
-            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(call.getString("url")));
+            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             getContext().startActivity(i);
             call.resolve();
@@ -172,17 +213,54 @@ public class XoriguerActualitza extends Plugin {
     }
 
     // ---------- helpers ----------
+    /** https and one of the hosts (exactly: no subdomains, no user info, default port). */
+    static boolean hostPermes(String url, Set<String> hosts) {
+        try {
+            URL u = new URL(url);
+            return "https".equals(u.getProtocol()) && u.getUserInfo() == null && (u.getPort() == -1 || u.getPort() == 443)
+                    && hosts.contains(u.getHost().toLowerCase(java.util.Locale.ROOT));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** ECDSA P-256 (SHA256withECDSA, DER, base64) over the same text munta.py signs. */
+    static boolean firmaBona(String app, String versio, String sha, long apkMin, String firmaB64) {
+        try {
+            String text = "xoriguer-web-v1\n" + app + "\n" + versio + "\n" + sha + "\n" + apkMin;
+            PublicKey k = KeyFactory.getInstance("EC").generatePublic(
+                    new X509EncodedKeySpec(base64(CLAU_PUBLICA)));
+            Signature s = Signature.getInstance("SHA256withECDSA");
+            s.initVerify(k);
+            s.update(text.getBytes(StandardCharsets.UTF_8));
+            return s.verify(base64(firmaB64));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static byte[] base64(String s) {
+        // java.util.Base64 is API 26+; android.util.Base64 everywhere on the phone (and the JDK one in tests)
+        try {
+            return android.util.Base64.decode(s, android.util.Base64.DEFAULT);
+        } catch (Throwable t) {
+            return java.util.Base64.getMimeDecoder().decode(s);
+        }
+    }
+
     private void descarrega(String url, File out) throws Exception {
         URL u = new URL(url);
         for (int salts = 0; salts < 5; salts++) {
+            if (!hostPermes(u.toString(), HOSTS)) throw new Exception("adreça no permesa: " + u.getHost());
             HttpURLConnection c = (HttpURLConnection) u.openConnection();
             c.setConnectTimeout(15000);
             c.setReadTimeout(30000);
             c.setUseCaches(false);
-            c.setInstanceFollowRedirects(true);
+            c.setInstanceFollowRedirects(false);   // each redirect is checked against HOSTS
             int codi = c.getResponseCode();
             if (codi >= 300 && codi < 400 && c.getHeaderField("Location") != null) {
                 u = new URL(u, c.getHeaderField("Location"));
+                c.disconnect();
                 continue;
             }
             if (codi != 200) throw new Exception("HTTP " + codi);
