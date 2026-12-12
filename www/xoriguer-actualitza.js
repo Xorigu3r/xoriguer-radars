@@ -6,6 +6,8 @@
 //   web_firma                           -> signatura ECDSA de munta.py (12/12/2026): les APK noves no instal·len res sense
 //   apk_min                             -> versionCode mínim de l'APK que la pot fer servir
 //   apk, apk_codi, versio               -> la darrera APK (per quan cal reinstal·lar)
+//   millores                            -> { ca, es, fr, en }: què porta la versió nova (text o llista de frases), surt
+//                                          al diàleg sota «Què hi ha de nou» (12/12/2026); si no n'hi ha, res
 //
 // Ús a l'app:
 //   XActualitza.inicia({ app: 'pdf', versio: VERSIO });       // a l'arrencada (confirma que la versió funciona)
@@ -25,28 +27,28 @@
       titolWeb: 'Hi ha una actualització', web: 'Hi ha la versió {v} (tu tens la {a}). S\'aplica en uns segons, sense reinstal·lar res i sense perdre res.',
       actualitza: 'Actualitza ara', tard: 'Més tard', baixant: 'Baixant… {p}', aplicant: 'Aplicant…', errBaixa: "No s'ha pogut baixar l'actualització. Torna-ho a provar més tard.",
       titolApk: 'Cal instal·lar la versió nova', apk: "La versió {v} canvia parts de l'app que només es poden posar reinstal·lant-la. Baixa-la i instal·la-la per sobre: no es perd res.",
-      baixaApk: "Baixa l'app", fet: 'Actualitzat a la versió {v}.', d: 'Tancar', boto: 'Busca actualitzacions',
+      baixaApk: "Baixa l'app", fet: 'Actualitzat a la versió {v}.', d: 'Tancar', nou: "Què hi ha de nou", boto: 'Busca actualitzacions',
     },
     es: {
       buscant: 'Buscando actualizaciones…', darrera: 'Ya tienes la última versión ({v}).', error: 'No se ha podido comprobar. ¿Tienes conexión a Internet?',
       titolWeb: 'Hay una actualización', web: 'Hay la versión {v} (tú tienes la {a}). Se aplica en unos segundos, sin reinstalar nada y sin perder nada.',
       actualitza: 'Actualizar ahora', tard: 'Más tarde', baixant: 'Descargando… {p}', aplicant: 'Aplicando…', errBaixa: 'No se ha podido descargar la actualización. Vuelve a probarlo más tarde.',
       titolApk: 'Hay que instalar la versión nueva', apk: 'La versión {v} cambia partes de la app que solo se pueden poner reinstalándola. Descárgala e instálala encima: no se pierde nada.',
-      baixaApk: 'Descargar la app', fet: 'Actualizado a la versión {v}.', d: 'Cerrar', boto: 'Buscar actualizaciones',
+      baixaApk: 'Descargar la app', fet: 'Actualizado a la versión {v}.', d: 'Cerrar', nou: "Novedades", boto: 'Buscar actualizaciones',
     },
     fr: {
       buscant: 'Recherche de mises à jour…', darrera: 'Vous avez déjà la dernière version ({v}).', error: "Impossible de vérifier. Êtes-vous connecté à Internet ?",
       titolWeb: 'Une mise à jour est disponible', web: "La version {v} est disponible (vous avez la {a}). Elle s'applique en quelques secondes, sans rien réinstaller ni rien perdre.",
       actualitza: 'Mettre à jour', tard: 'Plus tard', baixant: 'Téléchargement… {p}', aplicant: 'Application…', errBaixa: 'Impossible de télécharger la mise à jour. Réessayez plus tard.',
       titolApk: 'Il faut installer la nouvelle version', apk: "La version {v} modifie des parties de l'app qui ne peuvent changer qu'en la réinstallant. Téléchargez-la et installez-la par-dessus : rien n'est perdu.",
-      baixaApk: "Télécharger l'app", fet: 'Mis à jour vers la version {v}.', d: 'Fermer', boto: 'Rechercher des mises à jour',
+      baixaApk: "Télécharger l'app", fet: 'Mis à jour vers la version {v}.', d: 'Fermer', nou: "Nouveautés", boto: 'Rechercher des mises à jour',
     },
     en: {
       buscant: 'Checking for updates…', darrera: 'You already have the latest version ({v}).', error: "Couldn't check. Are you connected to the Internet?",
       titolWeb: 'An update is available', web: 'Version {v} is available (you have {a}). It installs in a few seconds, without reinstalling anything or losing anything.',
       actualitza: 'Update now', tard: 'Later', baixant: 'Downloading… {p}', aplicant: 'Applying…', errBaixa: "Couldn't download the update. Please try again later.",
       titolApk: 'The new version must be installed', apk: 'Version {v} changes parts of the app that can only be updated by reinstalling it. Download it and install it over the current one: nothing is lost.',
-      baixaApk: 'Download the app', fet: 'Updated to version {v}.', d: 'Close', boto: 'Check for updates',
+      baixaApk: 'Download the app', fet: 'Updated to version {v}.', d: 'Close', nou: "What's new", boto: 'Check for updates',
     },
   };
   function t(k, o) {
@@ -54,6 +56,15 @@
     let s = (TXT[l] || TXT.ca)[k] || TXT.ca[k];
     for (const x in o || {}) s = s.replace('{' + x + '}', o[x]);
     return s;
+  }
+  // les millores de la versió nova en l'idioma de l'app (si no n'hi ha, en català); sempre com a text, mai HTML
+  function millores(j) {
+    const m = j && j.millores;
+    if (!m || typeof m !== 'object') return '';
+    const l = (document.documentElement.lang || 'ca').slice(0, 2).toLowerCase();
+    let v = m[l] || m.ca;
+    if (Array.isArray(v)) v = v.filter((x) => typeof x === 'string' && x.trim()).map((x) => '• ' + x.trim()).join('\n');
+    return typeof v === 'string' ? v.trim().slice(0, 1500) : '';
   }
   const mesNova = (a, b) => {
     const pa = String(a).replace(/^v/i, '').split(/[.\s-]/).map((x) => parseInt(x, 10) || 0);
@@ -77,6 +88,9 @@
 .xact-c{background:#27354A;color:#F6EFE2;border:1px solid #41506A;border-radius:18px;max-width:420px;width:100%;padding:20px 20px 16px;box-shadow:0 18px 50px rgba(0,0,0,.35)}
 .xact-c h2{margin:0 0 8px;font-size:19px}
 .xact-c p{margin:0 0 14px;color:#B9B2A5}
+.xact-nou{margin:-4px 0 14px;padding:10px 12px;background:#31405A;border-radius:12px;max-height:40vh;overflow:auto}
+.xact-nou h3{margin:0 0 4px;font-size:15px;color:#FFA82E}
+.xact-nou div{color:#F6EFE2;white-space:pre-line;font-size:15px}
 .xact-b{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap}
 .xact-b button{font:inherit;border:0;border-radius:12px;padding:11px 18px;cursor:pointer;background:#31405A;color:#F6EFE2}
 .xact-b button.p{background:linear-gradient(135deg,#FFA82E,#F2650F);color:#1E2A3B;font-weight:700}
@@ -85,14 +99,20 @@
 .xact-barra i{display:block;height:100%;width:0;background:linear-gradient(90deg,#FFA82E,#F2650F);transition:width .2s}`;
     document.head.appendChild(s);
   }
-  function dialeg(titol, text, botons) {
+  function dialeg(titol, text, botons, nou) {
     estil();
     return new Promise((ok) => {
       const f = document.createElement('div');
       f.className = 'xact-fons';
-      f.innerHTML = '<div class="xact-c" role="dialog" aria-modal="true"><h2></h2><p></p><div class="xact-barra" hidden><i></i></div><div class="xact-b"></div></div>';
+      f.innerHTML = '<div class="xact-c" role="dialog" aria-modal="true"><h2></h2><p></p><div class="xact-nou" hidden><h3></h3><div></div></div><div class="xact-barra" hidden><i></i></div><div class="xact-b"></div></div>';
       f.querySelector('h2').textContent = titol;
       f.querySelector('p').textContent = text;
+      if (nou) {
+        const n = f.querySelector('.xact-nou');
+        n.querySelector('h3').textContent = t('nou');
+        n.querySelector('div').textContent = nou;
+        n.hidden = false;
+      }
       const tanca = (v) => { f.remove(); ok(v); };
       for (const b of botons) {
         const e = document.createElement('button');
@@ -159,14 +179,14 @@
           }
         },
       },
-    ]);
+    ], millores(j));
   }
 
   async function demanaApk(j) {
     const v = await dialeg(t('titolApk'), t('apk', { v: j.versio || '' }), [
       { text: t('tard'), valor: 'tard' },
       { text: t('baixaApk'), valor: 'ok', primari: true },
-    ]);
+    ], millores(j));
     // només enllaços https de xoriguer.dev o del mirall (XoriguerActualitza.obre ho comprova)
     if (v === 'ok') P.obre({ url: j.apk }).catch(() => dialeg(t('errBaixa'), '', [{ text: 'OK', primari: true, valor: 'ok' }]));
     return v;

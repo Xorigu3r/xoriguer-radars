@@ -149,6 +149,26 @@ public final class XoriguerObliga {
         TextView cos = text(a, (obliga ? t(a, "cos") : t(a, "cosNo")).replace("{v}", v).replace("{a}", versioInstal(a)), 15, 0xFFB9B2A5, false);
         cos.setPadding(0, (int) (10 * dp), 0, (int) (14 * dp));
         c.addView(cos);
+        // què porta la versió nova (camp «millores» del versio.json), com a text
+        String l = Locale.getDefault().getLanguage();
+        String nou = millores(j, "es".equals(l) || "fr".equals(l) || "en".equals(l) ? l : "ca");
+        if (!nou.isEmpty()) {
+            LinearLayout caixa = new LinearLayout(a);
+            caixa.setOrientation(LinearLayout.VERTICAL);
+            caixa.setPadding((int) (12 * dp), (int) (10 * dp), (int) (12 * dp), (int) (10 * dp));
+            GradientDrawable ng = new GradientDrawable();
+            ng.setColor(0xFF31405A);
+            ng.setCornerRadius(12 * dp);
+            caixa.setBackground(ng);
+            caixa.addView(text(a, t(a, "nou"), 15, 0xFFFFA82E, true));
+            TextView llista = text(a, nou, 15, 0xFFF6EFE2, false);
+            llista.setMaxLines(10);
+            llista.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            caixa.addView(llista);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.bottomMargin = (int) (14 * dp);
+            c.addView(caixa, lp);
+        }
         final ProgressBar barra = new ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal);
         barra.setMax(100);
         barra.setVisibility(View.GONE);
@@ -198,6 +218,23 @@ public final class XoriguerObliga {
         if (d.getWindow() != null) d.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         obert = d;
         d.show();
+    }
+
+    // «millores» del versio.json ({ca, es, fr, en}: text o llista de frases) en l'idioma l (si no n'hi ha, en català); "" si no n'hi ha
+    static String millores(JSONObject j, String l) {
+        JSONObject m = j == null ? null : j.optJSONObject("millores");
+        if (m == null) return "";
+        Object v = m.opt(l);
+        if (v == null || (v instanceof String && ((String) v).trim().isEmpty())) v = m.opt("ca");
+        StringBuilder s = new StringBuilder();
+        if (v instanceof org.json.JSONArray) {
+            org.json.JSONArray a = (org.json.JSONArray) v;
+            for (int i = 0; i < a.length(); i++) {
+                String x = a.optString(i, "").trim();
+                if (!x.isEmpty()) s.append(s.length() > 0 ? "\n" : "").append("• ").append(x);
+            }
+        } else if (v instanceof String) s.append(((String) v).trim());
+        return s.length() > 800 ? s.substring(0, 800) : s.toString();
     }
 
     private static TextView text(Context a, String s, int sp, int color, boolean negreta) {
@@ -369,6 +406,7 @@ public final class XoriguerObliga {
                     "Está la versión {v} (tienes la {a}). Se instala encima y no se pierde nada.",
                     "La version {v} est disponible (vous avez la {a}). Elle s'installe par-dessus, sans rien perdre.",
                     "Version {v} is available (you have {a}). It installs over the current one without losing anything."}; break;
+            case "nou": v = new String[]{"Què hi ha de nou", "Novedades", "Nouveautés", "What's new"}; break;
             case "instal": v = new String[]{"Instal·la", "Instalar", "Installer", "Install"}; break;
             case "tard": v = new String[]{"Més tard", "Más tarde", "Plus tard", "Later"}; break;
             case "continua": v = new String[]{"Continua de moment", "Continuar por ahora", "Continuer pour l'instant", "Continue for now"}; break;
