@@ -271,6 +271,7 @@ if (typeof module !== 'undefined' && module.exports) {
    ========================================================= */
 if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
   const $ = (s) => document.querySelector(s);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   // sortida (només app Android): 'auto' | 'trucada' (Bluetooth com una trucada) | 'altaveu' | 'multimedia'
   const DEFAULTS = {
     first: 1000, second: 200, voice: true, beep: true, vibrate: true, wake: true, sortida: 'auto', volMax: true,   // volMax: volum al màxim mentre avisa (APK)
@@ -579,7 +580,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
       const v = await (await fetch(URL_VERSIO, { cache: 'no-store' })).json();
       lsSet('versionChecked', String(Date.now()));
       const tag = v && v.versio ? 'v' + String(v.versio).replace(/^v/, '') : null;
-      const info = tag && v.apk && compareVersions(tag, APP_VERSION) > 0 ? { tag, url: v.apk } : null;
+      const info = tag && /^https:\/\//.test(v.apk || '') && compareVersions(tag, APP_VERSION) > 0 ? { tag, url: v.apk } : null;
       lsSet('versionNew', JSON.stringify(info));
       showNewVersion(info);
       if (manual) $('#verInfo').textContent = info ? T_('Hi ha la versió {v}.', { v: info.tag }) : T_('Tens la versió més nova (v{v}).', { v: APP_VERSION });
@@ -681,7 +682,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
       const d = document.createElement('details');
       if (pais === 'Espanya') d.open = true;
       const total = list.reduce((s, p) => s + p.bytes, 0);
-      d.innerHTML = `<summary>${T_(pais)} <small>(${T_('{n} paquets, {mida}', { n: list.length, mida: mb(total) })})</small></summary>`;
+      d.innerHTML = `<summary>${esc(T_(pais))} <small>(${T_('{n} paquets, {mida}', { n: list.length, mida: mb(total) })})</small></summary>`;
       const wholeInst = list.find((p) => p.sencer && inst.has(p.id));
       for (const p of list) {
         const i = inst.get(p.id);
@@ -689,7 +690,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
         const covered = !i && wholeInst && !p.sencer && coveredBy(p, wholeInst);
         const row = document.createElement('div');
         row.className = 'pkg';
-        row.innerHTML = `<span class="n">${T_(p.nom)}<small>${mb(p.bytes)}${i ? ' · ' + T_('descarregat ({data})', { data: i.data }) + (nou ? ' · ' + T_('hi ha versió nova') : '') : ''}${covered ? ' · ' + T_('inclòs al paquet sencer') : ''}</small></span>`;
+        row.innerHTML = `<span class="n">${esc(T_(p.nom))}<small>${mb(p.bytes)}${i ? ' · ' + esc(T_('descarregat ({data})', { data: i.data })) + (nou ? ' · ' + T_('hi ha versió nova') : '') : ''}${covered ? ' · ' + T_('inclòs al paquet sencer') : ''}</small></span>`;
         const btn = document.createElement('button');
         if (covered) { row.appendChild(btn); btn.textContent = T_('Inclòs'); btn.disabled = true; d.appendChild(row); continue; }
         if (pkgBusy === `${p.id}.pmtiles`) { btn.textContent = T_('Atura'); btn.onclick = () => Mapes.atura({ fitxer: pkgBusy }); }
