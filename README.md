@@ -23,7 +23,7 @@ App Android (i PWA) que avisa per veu en català, xiulet i vibració dels **rada
 ## Compilar
 ```
 npm install
-npm run apk          # copia la web i les llibreries, cap sync i gradlew assembleDebug → Xoriguer.apk
+npm run apk          # copia la web i les llibreries, cap sync i APK release (llancament.py) → Xoriguer.apk
 ```
 Fa servir el JDK 21 i l'SDK de `~/android-tools` (veure `scripts/build-apk.ps1`).
 
