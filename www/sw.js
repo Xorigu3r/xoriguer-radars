@@ -1,5 +1,5 @@
 // Els fitxers s'actualitzen sols en segon pla; canvia la versió només si vols forçar-ho tot de cop.
-const VERSION = 'xoriguer-radars-v10-csp';
+const VERSION = 'xoriguer-radars-v11-csp';
 // noms antics d'aquesta app sense prefix (el domini el comparteixen altres apps Xoriguer: només s'esborren els propis)
 const VELLES = ['v7-icones', 'v8-blaupissarra', 'v8-blaupissarra-relleu3d', 'v8-blaupissarra-relleu3d-mirall', 'v9-idiomes'];
 const SHELL = ['./', 'index.html', 'style.css', 'marca/marca.css', 'marca/Montserrat-ExtraBold.ttf', 'i18n.js', 'traduccions.js', 'app.js', 'map.js', 'capacitor.js', 'xoriguer-actualitza.js', 'manifest.webmanifest', 'icons/logo.svg', 'icons/falco.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png'];
