@@ -7,7 +7,7 @@ android {
         applicationId "cat.xoriguer.radars"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 14
+        versionCode 15
         versionName "1.4.11"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
@@ -34,8 +34,10 @@ android {
         release {
             signingConfig propsXoriguer.exists() ? signingConfigs.xoriguer : signingConfigs.debug
             debuggable false
-            minifyEnabled false
-            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            // R8 (16/12/2026): treu el codi de les llibreries que no es fa servir i els recursos sobrers
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
 }
